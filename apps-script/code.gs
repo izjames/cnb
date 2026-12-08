@@ -7,7 +7,7 @@ function doGet() {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-// Handles cross-origin POST uploads from external apps (like localhost:5173)
+// Handles POST uploads from external apps.
 function doPost(e) {
   try {
     const data = JSON.parse(e.postData.contents);
@@ -26,7 +26,7 @@ function doPost(e) {
   }
 }
 
-// Saves the PNG using the filename supplied by the app.
+// Saves the image using the filename supplied by the app.
 function saveFile(base64Data, requestedFileName, mimeType) {
   try {
     if (typeof base64Data !== "string" || !base64Data) {
@@ -34,19 +34,25 @@ function saveFile(base64Data, requestedFileName, mimeType) {
     }
 
     const safeMimeType = mimeType || "image/png";
-    if (safeMimeType !== "image/png") {
-      throw new Error("Only PNG images are supported.");
+    const extension = safeMimeType === "image/jpeg"
+      ? "jpg"
+      : safeMimeType === "image/png"
+        ? "png"
+        : null;
+    if (!extension) {
+      throw new Error("Only JPEG and PNG images are supported.");
     }
 
     const folder = DriveApp.getFolderById(FOLDER_ID);
 
-    // Strip data URL prefix if present (e.g., "data:image/png;base64,")
+    // Strip a data URL prefix if present.
     const cleanBase64 = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
     const safeFileName = String(requestedFileName || "Unknown").trim()
       .replace(/[\/\\:*?"<>|]/g, "_");
-    const finalFileName = /\.png$/i.test(safeFileName)
+    const extensionPattern = new RegExp("\\." + extension + "$", "i");
+    const finalFileName = extensionPattern.test(safeFileName)
       ? safeFileName
-      : "RCY CYA - " + safeFileName + ".png";
+      : "RCY CYA - " + safeFileName + "." + extension;
 
     const decodedData = Utilities.base64Decode(cleanBase64);
     const blob = Utilities.newBlob(decodedData, safeMimeType, finalFileName);

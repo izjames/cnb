@@ -38,7 +38,9 @@ const cameraTemplate = SHOW_LOGOS_ON_CAMERA
   : '/rcy-template-nologo.png'
 const CAMERA_TEMPLATE_SIZE = 2048
 
-const UPLOAD_ENDPOINT = '/.netlify/functions/upload-photo'
+const UPLOAD_ENDPOINT = '/api/upload-photo'
+const MAX_UPLOAD_REQUEST_BYTES = 4 * 1024 * 1024
+const MAX_UPLOAD_WIDTH = 1080
 
 const TNC_SKIP_KEY = 'tnc_skip_v1'
 const PHOTO_RATIO_STORAGE_KEY = 'photoRatio'
@@ -63,12 +65,12 @@ function createPhotoId() {
     ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
-function canvasToBlob(canvas) {
+function canvasToBlob(canvas, type = 'image/png', quality) {
   return new Promise((resolve, reject) => {
     canvas.toBlob(blob => {
       if (blob) resolve(blob)
       else reject(new Error('Could not create an image file from the photo.'))
-    }, 'image/png')
+    }, type, quality)
   })
 }
 
@@ -87,6 +89,92 @@ function blobToBase64(blob) {
     reader.onerror = () => reject(reader.error || new Error('Could not read the photo file.'))
     reader.readAsDataURL(blob)
   })
+}
+
+function blobToCanvas(blob) {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    const objectUrl = URL.createObjectURL(blob)
+    const finish = callback => {
+      URL.revokeObjectURL(objectUrl)
+      callback()
+    }
+
+    image.onload = () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')
+      if (!context) {
+        finish(() => reject(new Error('Could not prepare the photo for upload.')))
+        return
+      }
+      context.drawImage(image, 0, 0)
+      finish(() => resolve(canvas))
+    }
+    image.onerror = () => finish(() => reject(new Error('Could not read the saved photo.')))
+    image.src = objectUrl
+  })
+}
+
+async function createUploadRequestBody(canvas, councilName) {
+  if (!canvas.width || !canvas.height) {
+    throw new Error('The photo has no image data.')
+  }
+
+  let width = Math.min(canvas.width, MAX_UPLOAD_WIDTH)
+  let height = Math.round(canvas.height * width / canvas.width)
+
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const resizedCanvas = document.createElement('canvas')
+    resizedCanvas.width = width
+    resizedCanvas.height = height
+    const context = resizedCanvas.getContext('2d')
+    if (!context) throw new Error('Could not prepare the photo for upload.')
+    context.drawImage(canvas, 0, 0, width, height)
+
+    const blob = await canvasToBlob(resizedCanvas, 'image/jpeg', 0.9)
+    if (blob.type !== 'image/jpeg') {
+      throw new Error('This browser could not encode the photo as JPEG.')
+    }
+    const fileData = await blobToBase64(blob)
+    const body = JSON.stringify({
+      fileData,
+      councilName,
+      fileType: 'image/jpeg',
+    })
+    const requestSize = new Blob([body]).size
+    if (requestSize <= MAX_UPLOAD_REQUEST_BYTES) {
+      console.info(
+        `Photo upload size: ${(requestSize / 1024 / 1024).toFixed(2)} MB (${width}x${height} JPEG)`,
+      )
+      return body
+    }
+
+    width = Math.floor(width * 0.85)
+    height = Math.round(canvas.height * width / canvas.width)
+  }
+
+  throw new Error('Could not reduce the photo below the 4 MB upload limit.')
+}
+
+async function readUploadResponse(response) {
+  const contentType = response.headers.get('content-type') || ''
+  if (!contentType.toLowerCase().includes('application/json')) {
+    await response.text()
+    throw new Error(`Upload failed (server error ${response.status}). Please try again.`)
+  }
+
+  let result
+  try {
+    result = await response.json()
+  } catch {
+    throw new Error(`Upload failed: the server returned invalid JSON (HTTP ${response.status}). Please try again.`)
+  }
+  if (!response.ok) {
+    throw new Error(result.error || `Upload failed (HTTP ${response.status}). Please try again.`)
+  }
+  return result
 }
 
 function canSharePhotoFile(photo) {
@@ -4028,13 +4116,13 @@ export default function App() {
     hideSaluteNow()
     setPhase('uploading')
     setStatus('Uploading…')
-    let base64
+    let uploadBody
     let uploadBlobPromise
     try {
       const uploadCanvas = createPhotoCanvas(
         ENABLE_POST_CAPTURE_TEMPLATE && useTemplate,
       )
-      base64 = uploadCanvas.toDataURL('image/png').split(',')[1]
+      uploadBody = await createUploadRequestBody(uploadCanvas, council)
       uploadBlobPromise = canvasToBlob(uploadCanvas).catch(error => {
         console.warn('Unable to prepare the saved photo for the local gallery:', error)
         return null
@@ -4050,11 +4138,7 @@ export default function App() {
     const uploadRequest = fetch(UPLOAD_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fileData: base64,
-        councilName: council,
-        fileType: 'image/png',
-      }),
+      body: uploadBody,
       signal: abortController.signal,
     })
     const flow = beginSaveFlow(outcome => {
@@ -4078,8 +4162,7 @@ export default function App() {
 
     try {
       const res = await uploadRequest
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error || `Apps Script request failed (HTTP ${res.status})`)
+      const json = await readUploadResponse(res)
       if (json.success && json.url) {
         scheduleSharedDeviceGalleryCleanup()
         completeSaveFlow(flow, { success: true, url: json.url })
@@ -4285,9 +4368,10 @@ export default function App() {
     setSavingDanceFailed(false)
     setDancePreloadRequested(true)
     let completionMessage = 'Saved to Drive.'
-    let base64
+    let uploadBody
     try {
-      base64 = await blobToBase64(photo.blob)
+      const uploadCanvas = await blobToCanvas(photo.blob)
+      uploadBody = await createUploadRequestBody(uploadCanvas, photo.council)
     } catch (error) {
       setGallerySavingPhotoId(null)
       setGalleryMessage(`Could not save this photo to Drive: ${error.message}`)
@@ -4297,15 +4381,11 @@ export default function App() {
     const abortController = new AbortController()
     const timeout = window.setTimeout(() => abortController.abort(), 120000)
     const uploadRequest = fetch(UPLOAD_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileData: base64,
-          councilName: photo.council,
-          fileType: photo.blob.type || 'image/png',
-        }),
-        signal: abortController.signal,
-      })
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: uploadBody,
+      signal: abortController.signal,
+    })
     const flow = beginSaveFlow(outcome => {
       setGallerySavingPhotoId(null)
       if (outcome.success) {
@@ -4321,10 +4401,7 @@ export default function App() {
     flow.abortController = abortController
     try {
       const response = await uploadRequest
-      const result = await response.json()
-      if (!response.ok) {
-        throw new Error(result.error || `Apps Script request failed (HTTP ${response.status})`)
-      }
+      const result = await readUploadResponse(response)
       if (!result.success || !result.url) {
         throw new Error(result.error || 'Unknown error')
       }

@@ -9,24 +9,28 @@ A React photo booth for RCY delegates. Delegates choose their council, take a ph
 
 ## Run locally
 
-From this directory:
+Link the directory to the Vercel project once:
 
 ```sh
-npm install
-npm run dev
+npx vercel link
 ```
 
-Open the local URL printed by Vite and allow camera access. Camera access generally requires `localhost` or a secure HTTPS origin.
+Then pull the project's environment variables and start the Vercel development server:
 
-The Vite server does not serve Netlify Functions. To test photo uploads locally, run the app with Netlify Dev so the `/.netlify/functions/upload-photo` endpoint is available.
+```sh
+npx vercel env pull .env.local
+npx vercel dev
+```
+
+Open the local URL printed by Vercel and allow camera access. Camera access generally requires `localhost` or a secure HTTPS origin. Do not commit `.env.local`.
 
 ## Available scripts
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start the Vite development server |
+| `npm run dev` | Start the Vite frontend only (uploads require Vercel Dev) |
 | `npm run build` | Create the production build in `dist/` |
-| `npm run preview` | Preview the production build locally |
+| `npm run preview` | Preview the production build locally (uploads require Vercel Dev) |
 | `npm run lint` | Run ESLint |
 
 ## Photo booth features
@@ -38,7 +42,7 @@ The Vite server does not serve Netlify Functions. To test photo uploads locally,
 - Butid's photographer appears at a randomized safe position for each capture, followed by a happy-spin celebration
 - Save progress overlay with Butid's dance animation
 - A saved-success card with Butid's salute animation after Drive uploads complete
-- Photo upload through the Netlify Function at `/.netlify/functions/upload-photo`
+- Photo upload through the Vercel Function at `/api/upload-photo`
 
 The timer and ratio preferences are stored in browser local storage. Butid videos are muted and are not included in the captured photo; capture draws only from the camera preview.
 
@@ -48,4 +52,8 @@ The post-capture “Use RCY CYA template” option can be enabled or removed by 
 
 ## Deployment
 
-Deploy the `photo-app` directory to Netlify so its functions are available alongside the site. The upload function forwards PNG photos and the selected council name to the configured Google Apps Script web app. That web app must be deployed with external access for uploads to work.
+Deploy the repository to Vercel. Add `APPS_SCRIPT_URL` to **Project → Settings → Environment Variables** for each environment where uploads should work. It should be the deployed Google Apps Script web app URL ending in `/exec`; it is server-side configuration and must only be read by `api/upload-photo.js`.
+
+The browser encodes uploads as JPEG at quality 0.9, caps the width at 1080 pixels, and reduces the image further if the complete JSON request would exceed 4 MB. The Vercel Function forwards the photo and selected council name to Apps Script, which stores files in its configured Drive folder. After updating `apps-script/code.gs`, update/redeploy the Apps Script web app so it accepts JPEG uploads, and ensure it is deployed for external access. The Netlify function remains in the repository for now but is no longer used by the app.
+
+No Google service-account email, private key, client secret, or `googleapis` package is needed by this proxy: Google Drive access is performed by Apps Script using its deployment identity. If the deployment is later changed to authenticate directly to Google from Vercel, keep all credentials server-side and handle private-key line breaks with `.replace(/\\n/g, "\n")` when needed.
