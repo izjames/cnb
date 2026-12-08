@@ -525,16 +525,6 @@ select {
   gap: 4px;
 }
 
-.result-save-message {
-  max-width: 60px;
-  color: #14275e;
-  font-size: clamp(10px, 2.6vw, 12px);
-  font-weight: 700;
-  line-height: 1.1;
-  text-align: right;
-  white-space: nowrap;
-}
-
 .drive-open-button {
   display: grid;
   width: 44px;
@@ -643,7 +633,7 @@ select {
   display: grid;
   visibility: hidden;
   padding: 16px;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.55);
   backdrop-filter: blur(4px);
   opacity: 0;
   pointer-events: none;

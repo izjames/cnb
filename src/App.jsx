@@ -1238,7 +1238,13 @@ function PhotoGallery({
             <h2 id="gallery-confirm-title">
               {confirmAction.type === 'clear' ? 'Clear all photos?' : 'Delete this photo?'}
             </h2>
-            <p>This cannot be undone.</p>
+            <p>
+              {confirmAction.type === 'delete' && confirmAction.savedToDrive
+                ? 'This photo is saved to Google Drive. Deleting it here only removes its local gallery copy; it will remain in Drive.'
+                : confirmAction.type === 'clear' && photos.some(photo => photo.savedToDrive)
+                  ? 'This clears photos from this device only. Photos already saved to Google Drive will remain there.'
+                  : 'This cannot be undone.'}
+            </p>
             <div className="gallery-confirm-actions">
               <button type="button" onClick={onCancelConfirm}>Cancel</button>
               <button type="button" className="gallery-delete-button" onClick={onConfirm}>
@@ -3505,7 +3511,7 @@ export default function App() {
     setSaluteVideoFailed(true)
   }, [isSaluteTest, reducedMotion])
 
-  const hideSaluteNow = useCallback(() => {
+  const hideSaluteNow = useCallback((resumeCamera = false) => {
     window.clearTimeout(saluteTimeoutRef.current)
     window.clearTimeout(saluteFadeTimeoutRef.current)
     saluteTimeoutRef.current = null
@@ -3514,6 +3520,14 @@ export default function App() {
     setSaluteVisible(false)
     setSaluteFading(false)
     saluteVideoRef.current?.pause()
+    if (resumeCamera) {
+      setPreviewSrc(null)
+      setDriveUrl(null)
+      setStatus('')
+      setPhotoProcessing(false)
+      finalPhotoCanvasRef.current = null
+      setPhase('camera')
+    }
   }, [])
 
   const dismissSalute = useCallback(() => {
@@ -3522,7 +3536,7 @@ export default function App() {
     saluteTimeoutRef.current = null
     setSaluteFading(true)
     window.clearTimeout(saluteFadeTimeoutRef.current)
-    saluteFadeTimeoutRef.current = window.setTimeout(hideSaluteNow, 300)
+    saluteFadeTimeoutRef.current = window.setTimeout(() => hideSaluteNow(true), 300)
   }, [hideSaluteNow])
 
   const showSavedCard = useCallback((reason = 'Drive save succeeded') => {
@@ -3753,14 +3767,15 @@ export default function App() {
     }
   }, [clearCountdown, hideActionVideo, hideSavingOverlayNow])
 
-  // When step becomes 'done', the <video> element mounts — attach any pending stream
+  // Attach an available camera stream when the live video element mounts.
   useEffect(() => {
     if (step !== 'done' && step !== 'tutorial') return
-    if (pendingStreamRef.current && videoRef.current) {
-      videoRef.current.srcObject = pendingStreamRef.current
-      pendingStreamRef.current = null
-    }
-  }, [step])
+    const video = videoRef.current
+    const stream = pendingStreamRef.current || (phase === 'camera' ? streamRef.current : null)
+    if (!video || !stream) return
+    video.srcObject = stream
+    if (pendingStreamRef.current === stream) pendingStreamRef.current = null
+  }, [phase, step])
 
   // Returning visitor who checked "Don't show again" — skip T&C after welcome
   // Camera is NEVER called on mount
@@ -3832,6 +3847,7 @@ export default function App() {
     } catch (error) {
       console.warn('Unable to save the tutorial preference:', error)
     }
+    setCameraToolsVisible(false)
     setStep('done')
   }, [])
 
@@ -4278,7 +4294,6 @@ export default function App() {
       }
 
       setDriveUrl(outcome.url)
-      setStatus('✅ Saved!')
       setPhase('done')
       hideActionVideo()
       showSavedCard('Drive save succeeded')
@@ -4378,7 +4393,11 @@ export default function App() {
   }
 
   const requestDeleteGalleryPhoto = photo => {
-    setGalleryConfirmAction({ type: 'delete', id: photo.id })
+    setGalleryConfirmAction({
+      type: 'delete',
+      id: photo.id,
+      savedToDrive: photo.savedToDrive,
+    })
   }
 
   const requestClearGallery = () => {
@@ -4767,8 +4786,7 @@ export default function App() {
                 <Icon name="camera" />
               </button>
               {driveUrl ? (
-                <div className="result-save-drive" role="status" aria-live="polite">
-                  <span className="result-save-message">{status}</span>
+                <div className="result-save-drive">
                   <a
                     className="drive-open-button"
                     href={driveUrl}
