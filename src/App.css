@@ -518,6 +518,42 @@ select {
   justify-content: center;
 }
 
+.result-save-drive {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+}
+
+.result-save-message {
+  max-width: 60px;
+  color: #14275e;
+  font-size: clamp(10px, 2.6vw, 12px);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.drive-open-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  padding: 9px;
+  border: 1px solid rgba(20, 39, 94, 0.16);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 9px rgba(20, 39, 94, 0.2);
+  place-items: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drive-open-button svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .action-button {
   width: 54px;
   height: 54px;
@@ -841,6 +877,78 @@ select {
   border-top: 1px solid #e8ebf0;
   color: #657087;
   font-size: 0.82rem;
+}
+
+.tutorial-modal {
+  max-width: 420px;
+  align-items: stretch;
+  gap: 16px;
+}
+
+.tutorial-step-count {
+  color: #657087;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.tutorial-title {
+  margin: 0;
+  color: var(--navy);
+  font-size: 1.3rem;
+  text-align: center;
+}
+
+.tutorial-copy {
+  margin: 0;
+  color: #39445a;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.tutorial-progress {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.tutorial-progress span {
+  width: 22px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e8ebf0;
+}
+
+.tutorial-progress span.is-current {
+  width: 32px;
+  background: var(--red);
+}
+
+.tutorial-actions,
+.tutorial-navigation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tutorial-actions {
+  justify-content: space-between;
+}
+
+.tutorial-navigation {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.tutorial-skip {
+  min-height: 46px;
+  padding: 8px 10px;
+  border: 0;
+  color: #657087;
+  font: inherit;
+  font-weight: 650;
+  background: transparent;
+  cursor: pointer;
 }
 
 .badge {

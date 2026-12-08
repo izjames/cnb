@@ -47,6 +47,7 @@ const MAX_UPLOAD_REQUEST_BYTES = 4 * 1024 * 1024
 const MAX_UPLOAD_WIDTH = 1080
 
 const TNC_SKIP_KEY = 'tnc_skip_v1'
+const TUTORIAL_SEEN_KEY = 'photoTutorialSeen'
 const PHOTO_RATIO_STORAGE_KEY = 'photoRatio'
 const PHOTO_TIMER_STORAGE_KEY = 'photoTimerSeconds'
 const PHOTO_TEMPLATE_STORAGE_KEY = 'usePhotoTemplate'
@@ -938,6 +939,62 @@ function TermsModal({ onAccept }) {
   )
 }
 
+function TutorialModal({ onFinish }) {
+  const steps = [
+    {
+      title: 'Choose your look',
+      description: 'Pick a photo shape, turn the template on or off, and set a timer if you need a moment to pose.',
+    },
+    {
+      title: 'Strike a pose',
+      description: 'Tap the big red shutter to take your photo. You can switch cameras or use the gallery and grid controls whenever you need them.',
+    },
+    {
+      title: 'Keep your favorite',
+      description: 'After the shot, retake it or save it to Google Drive. Your recent photos are in the gallery.',
+    },
+  ]
+  const [stepIndex, setStepIndex] = useState(0)
+  const step = steps[stepIndex]
+  const isLastStep = stepIndex === steps.length - 1
+
+  return (
+    <div className="modal-overlay">
+      <div className="modal tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+        <span className="tutorial-step-count">Quick booth tour · {stepIndex + 1} of {steps.length}</span>
+        <h2 id="tutorial-title" className="tutorial-title">{step.title}</h2>
+        <p className="tutorial-copy">{step.description}</p>
+        <div className="tutorial-progress" aria-hidden="true">
+          {steps.map((item, index) => (
+            <span key={item.title} className={index === stepIndex ? 'is-current' : ''} />
+          ))}
+        </div>
+        <div className="tutorial-actions">
+          <button type="button" className="tutorial-skip" onClick={onFinish}>Skip</button>
+          <div className="tutorial-navigation">
+            {stepIndex > 0 && (
+              <button
+                type="button"
+                className="btn orange"
+                onClick={() => setStepIndex(index => index - 1)}
+              >
+                Back
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn green"
+              onClick={() => (isLastStep ? onFinish() : setStepIndex(index => index + 1))}
+            >
+              {isLastStep ? "Let's go!" : 'Next'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Icon({ name }) {
   const paths = {
     camera: <><path d="M14 4h-4l-1.5 2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.5L14 4Z" /><circle cx="12" cy="12.5" r="3.5" /></>,
@@ -1466,7 +1523,8 @@ export default function App() {
   const galleryPhotoWriteRef = useRef(Promise.resolve(null))
 
   const alreadySkipped = useRef(localStorage.getItem(TNC_SKIP_KEY) === '1')
-  // 'welcome' → 'tnc' → 'done'
+  const tutorialAlreadySeen = useRef(localStorage.getItem(TUTORIAL_SEEN_KEY) === '1')
+  // 'welcome' → 'tnc' → 'tutorial' → 'done'
   const [step, setStep]           = useState('welcome')
   const [council, setCouncil]     = useState('')
   const [phase, setPhase]         = useState('camera')
@@ -3704,9 +3762,12 @@ export default function App() {
   const handleWelcomeNext = (selectedCouncil) => {
     setCouncil(selectedCouncil)
     if (alreadySkipped.current) {
-      // "Don't show again" was checked before — skip T&C, go straight to camera
-      setStep('done')
-      startCamera('environment')
+      if (tutorialAlreadySeen.current) {
+        setStep('done')
+        startCamera('environment')
+      } else {
+        setStep('tutorial')
+      }
     } else {
       setStep('tnc')
     }
@@ -3714,6 +3775,21 @@ export default function App() {
 
   const acceptTnc = useCallback((dontShow) => {
     if (dontShow) localStorage.setItem(TNC_SKIP_KEY, '1')
+    if (tutorialAlreadySeen.current) {
+      setStep('done')
+      startCamera('environment')
+    } else {
+      setStep('tutorial')
+    }
+  }, [startCamera])
+
+  const finishTutorial = useCallback(() => {
+    try {
+      localStorage.setItem(TUTORIAL_SEEN_KEY, '1')
+      tutorialAlreadySeen.current = true
+    } catch (error) {
+      console.warn('Unable to save the tutorial preference:', error)
+    }
     setStep('done')
     startCamera('environment')
   }, [startCamera])
@@ -4643,7 +4719,27 @@ export default function App() {
               <button className="shutter-button" onClick={retake} aria-label="Take another photo" title="Take another photo">
                 <Icon name="camera" />
               </button>
-              <span aria-hidden="true" />
+              {driveUrl ? (
+                <div className="result-save-drive" role="status" aria-live="polite">
+                  <span className="result-save-message">{status}</span>
+                  <a
+                    className="drive-open-button"
+                    href={driveUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Open saved photo in Google Drive"
+                    title="Open in Google Drive"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path fill="#00832d" d="M7.8 2h8.4L8.4 15.7H0z" />
+                      <path fill="#ffba00" d="M16.2 2 24 15.7h-7.8L8.4 2h7.8z" />
+                      <path fill="#0066da" d="M0 15.7h16.2l-3.6 6.3H3.6z" />
+                    </svg>
+                  </a>
+                </div>
+              ) : (
+                <span aria-hidden="true" />
+              )}
             </div>
           )
           : (
@@ -4659,13 +4755,10 @@ export default function App() {
       </div>
     )
 
-  const statusContent = status && (
+  const statusContent = status && phase !== 'done' && (
     <div className="status" role="status" aria-live="polite">
       {phase === 'uploading' && <span className="spinner" />}
       <span>{status}</span>
-      {phase === 'done' && driveUrl && (
-        <a href={driveUrl} target="_blank" rel="noreferrer"> Open in Drive</a>
-      )}
     </div>
   )
 
@@ -4707,6 +4800,7 @@ export default function App() {
           )}
           {step === 'welcome' && <WelcomeModal onNext={handleWelcomeNext} />}
           {step === 'tnc' && <TermsModal onAccept={acceptTnc} />}
+          {step === 'tutorial' && <TutorialModal onFinish={finishTutorial} />}
           {confirm && (
             <div className="modal-overlay">
               <div className="modal">
