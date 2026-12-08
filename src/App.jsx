@@ -4748,7 +4748,7 @@ export default function App() {
                 onEnded={dismissSalute}
                 onError={handleSaluteError}
               />
-              <p>Salamat Red Cross Fam! 🫡</p>
+              <p>Salamat Red Cross Fam!</p>
             </div>
           </div>
           <div
