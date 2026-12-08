@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RCY 2nd CYA Photo Capture</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: #f0f4f8;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .container {
+        width: 100%;
+        max-width: 420px;
+        background: white;
+        padding: 24px 20px;
+        border-radius: 16px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        text-align: center;
+      }
+      h2 { font-size: 22px; color: #1a1a2e; margin-bottom: 6px; }
+      .subtitle { font-size: 13px; color: #888; margin-bottom: 18px; }
+      .input-group {
+        text-align: left;
+        margin-bottom: 16px;
+      }
+      .input-group label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: #333;
+        margin-bottom: 6px;
+      }
+      .input-group input {
+        width: 100%;
+        padding: 12px 14px;
+        font-size: 15px;
+        border: 1.5px solid #ccc;
+        border-radius: 10px;
+        outline: none;
+        transition: border-color 0.2s;
+      }
+      .input-group input:focus {
+        border-color: #4285F4;
+      }
+      #preview {
+        width: 100%;
+        max-height: 300px;
+        object-fit: contain;
+        border-radius: 12px;
+        border: 2px solid #e0e0e0;
+        display: none;
+        margin-bottom: 16px;
+      }
+      .placeholder {
+        width: 100%;
+        height: 180px;
+        background: #f8f9fa;
+        border: 2px dashed #ccc;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #aaa;
+        font-size: 14px;
+        margin-bottom: 16px;
+      }
+      .btn-group { display: flex; flex-direction: column; gap: 10px; }
+      button {
+        width: 100%;
+        padding: 14px;
+        font-size: 16px;
+        font-weight: 600;
+        border: none;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: opacity 0.2s, transform 0.1s;
+      }
+      button:active { transform: scale(0.98); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      #capture-btn { background: #4285F4; color: white; }
+      #retake-btn  { background: #ea4335; color: white; display: none; }
+      #save-btn    { background: #34A853; color: white; display: none; }
+      #status { margin-top: 16px; font-size: 14px; color: #555; min-height: 20px; }
+      .loading { color: #f39c12; font-weight: bold; }
+      .success { color: #34A853; font-weight: bold; }
+      .error   { color: #ea4335; font-weight: bold; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h2>📷 Photo Capture</h2>
+      <p class="subtitle">Enter your council name, take a photo, and save to Drive</p>
+
+      <div class="input-group">
+        <label for="councilInput">Council Name *</label>
+        <input type="text" id="councilInput" placeholder="e.g., SorSU Main Council" required>
+      </div>
+
+      <div class="placeholder" id="placeholder">No photo taken yet</div>
+      <img id="preview" src="" alt="Photo preview">
+
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none" onchange="showPreview(this)">
+
+      <div class="btn-group">
+        <button id="capture-btn" onclick="openCamera()">Take Photo</button>
+        <button id="retake-btn"  onclick="retakePhoto()">Retake Photo</button>
+        <button id="save-btn"    onclick="uploadFile()">Save to Drive</button>
+      </div>
+
+      <p id="status"></p>
+    </div>
+
+    <script>
+      // Paste your personal Gmail Apps Script /exec URL here
+      const APPS_SCRIPT_URL = "PASTE_YOUR_EXEC_URL_HERE";
+      let currentFileData = null;
+
+      function openCamera() {
+        document.getElementById('cameraInput').click();
+      }
+
+      function retakePhoto() {
+        currentFileData = null;
+        const input = document.getElementById('cameraInput');
+        input.value = "";
+        document.getElementById('preview').style.display = "none";
+        document.getElementById('placeholder').style.display = "flex";
+        document.getElementById('capture-btn').style.display = "block";
+        document.getElementById('retake-btn').style.display  = "none";
+        document.getElementById('save-btn').style.display    = "none";
+        document.getElementById('status').innerText = "";
+        document.getElementById('status').className = "";
+        input.click();
+      }
+
+      function showPreview(input) {
+        if (!input.files || !input.files[0]) return;
+        const file = input.files[0];
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          const tempImg = new Image();
+          tempImg.onload = function() {
+            const canvas = document.createElement('canvas');
+            canvas.width = tempImg.width;
+            canvas.height = tempImg.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(tempImg, 0, 0);
+            
+            const pngDataUrl = canvas.toDataURL('image/png');
+            const img = document.getElementById('preview');
+            img.src = pngDataUrl;
+            img.style.display = "block";
+            document.getElementById('placeholder').style.display = "none";
+            
+            currentFileData = pngDataUrl.split(',')[1];
+
+            document.getElementById('capture-btn').style.display = "none";
+            document.getElementById('retake-btn').style.display  = "block";
+            document.getElementById('save-btn').style.display    = "block";
+            document.getElementById('status').innerText = "Happy with the photo? Save it below.";
+            document.getElementById('status').className = "";
+          };
+          tempImg.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      async function uploadFile() {
+        const councilName = document.getElementById('councilInput').value.trim();
+        const status = document.getElementById('status');
+
+        if (!councilName) {
+          status.innerText = "Please enter your Council Name first.";
+          status.className = "error";
+          document.getElementById('councilInput').focus();
+          return;
+        }
+
+        if (!currentFileData) return;
+
+        const saveBtn = document.getElementById('save-btn');
+        const retakeBtn = document.getElementById('retake-btn');
+        const councilInput = document.getElementById('councilInput');
+
+        status.innerText = "Uploading as rcy_2nd_cya(" + councilName + ").png...";
+        status.className = "loading";
+        saveBtn.disabled = true;
+        retakeBtn.disabled = true;
+        councilInput.disabled = true;
+
+        try {
+          // Uses text/plain + redirect: follow to bypass Google Apps Script CORS preflight errors
+          const response = await fetch(APPS_SCRIPT_URL, {
+            method: "POST",
+            redirect: "follow",
+            headers: {
+              "Content-Type": "text/plain;charset=utf-8"
+            },
+            body: JSON.stringify({
+              fileData: currentFileData,
+              councilName: councilName,
+              fileType: "image/png"
+            })
+          });
+
+          const result = await response.json();
+
+          if (result.success) {
+            status.innerText = "Saved! Redirecting to Drive...";
+            status.className = "success";
+            setTimeout(() => {
+              window.top.location.href = "https://drive.google.com/drive/folders/17MQkWf91PXWPISEFc0amjXCKYKhP4jJ6?usp=sharing";
+            }, 1200);
+          } else {
+            throw new Error(result.error || "Unknown server error");
+          }
+        } catch (err) {
+          status.innerText = "Upload failed: " + err.message;
+          status.className = "error";
+          saveBtn.disabled = false;
+          retakeBtn.disabled = false;
+          councilInput.disabled = false;
+        }
+      }
+    </script>
+  </body>
+</html>

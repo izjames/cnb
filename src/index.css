@@ -1,0 +1,23 @@
+:root {
+  color: #102858;
+  background: #000;
+  font-family: Roboto, "Segoe UI", Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
