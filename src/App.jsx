@@ -946,13 +946,15 @@ function Icon({ name }) {
     timer: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 1.5M9 2h6M12 5V2m5.5 3.5 1.5-1.5" /></>,
     ratio: <><path d="M4 8V5a1 1 0 0 1 1-1h4M20 8V5a1 1 0 0 0-1-1h-4M4 16v3a1 1 0 0 0 1 1h4M20 16v3a1 1 0 0 1-1 1h-4M8 12h8" /><path d="m10 10-2 2 2 2m4-4 2 2-2 2" /></>,
     grid: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18m6-18v18M3 9h18M3 15h18" /></>,
+    template: <><rect x="3" y="3" width="18" height="18" rx="3" /><rect x="7" y="7" width="10" height="10" rx="1.5" /></>,
+    'template-off': <><rect x="3" y="3" width="18" height="18" rx="3" /><rect x="7" y="7" width="10" height="10" rx="1.5" /><line x1="4" y1="4" x2="20" y2="20" /></>,
     settings: <><path d="M4 6h16M4 12h16M4 18h16" /><circle cx="8" cy="6" r="2" /><circle cx="16" cy="12" r="2" /><circle cx="10" cy="18" r="2" /></>,
     retake: <><path d="M3 11a9 9 0 0 1 15.4-6.4L21 7" /><path d="M21 3v4h-4" /><path d="M21 13a9 9 0 0 1-15.4 6.4L3 17" /><path d="M3 21v-4h4" /></>,
     save: <><path d="M12 3v11" /><path d="m7 9 5 5 5-5" /><path d="M5 19h14" /></>,
   }
 
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'template' || name === 'template-off' ? 2 : 1.8} strokeLinecap="round" strokeLinejoin="round">
       {paths[name]}
     </svg>
   )
@@ -4597,17 +4599,19 @@ export default function App() {
           >
             <Icon name="camera" />
           </button>
-          <button
-            type="button"
-            className={`capture-control-button template-control-button template-shutter-button ${useTemplate ? 'is-active' : ''}`}
-            onClick={toggleTemplate}
-            disabled={countdownActive || photoProcessing}
-            aria-label={`Template ${useTemplate ? 'On' : 'Off'}`}
-            aria-pressed={useTemplate}
-          >
-            <span className="capture-control-face">Template</span>
+          <div className="template-shutter-control">
+            <button
+              type="button"
+              className={`capture-control-button template-control-button ${useTemplate ? 'is-active' : ''}`}
+              onClick={toggleTemplate}
+              disabled={countdownActive || photoProcessing}
+              aria-label={`Use template: ${useTemplate ? 'on' : 'off'}`}
+              aria-pressed={useTemplate}
+            >
+              <Icon name={useTemplate ? 'template' : 'template-off'} />
+            </button>
             <span className="template-control-state">{useTemplate ? 'On' : 'Off'}</span>
-          </button>
+          </div>
           <button
             type="button"
             className="switch-camera-button"
@@ -4744,7 +4748,7 @@ export default function App() {
                 onEnded={dismissSalute}
                 onError={handleSaluteError}
               />
-              <p>Salamat Red Cross Fam!</p>
+              <p>Salamat Red Cross Fam! 🫡</p>
             </div>
           </div>
           <div

@@ -561,6 +561,11 @@ select {
   align-items: center;
   gap: 12px;
   flex-direction: column;
+  padding: 18px 22px;
+  border: 2px solid #c8102e;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #14275e, #1f3a8a);
+  box-shadow: 0 8px 24px rgba(8, 24, 55, 0.3);
   transform: scale(0.9);
   transition: transform 200ms ease;
 }
@@ -576,11 +581,12 @@ select {
 
 .saved-card p {
   margin: 0;
-  color: var(--navy);
+  color: #fff;
   font-size: 1rem;
   font-weight: 700;
   text-align: center;
   white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .butid-salute {
@@ -1342,23 +1348,48 @@ select {
   white-space: nowrap;
 }
 
-.app.is-camera-screen .capture-control-button.template-control-button {
+.app.is-camera-screen .shutter-row .template-shutter-control {
+  position: absolute;
+  z-index: 21;
+  top: 50%;
+  left: calc(50% + clamp(38px, 11vw, 52px));
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 0 2px;
+  align-items: center;
+  gap: 5px;
+  transform: translateY(-50%);
 }
 
-.template-control-button .capture-control-face {
-  overflow: visible;
-  font-size: clamp(8px, 2.4vw, 10px);
-  letter-spacing: -0.03em;
+.app.is-camera-screen .capture-control-button.template-control-button {
+  padding: 0;
+  transition-duration: 150ms;
 }
 
 .template-control-state {
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #14275e;
   font-size: clamp(9px, 2.7vw, 11px);
   font-weight: 700;
   line-height: 1;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 1px 4px rgba(20, 39, 94, 0.18);
+}
+
+.app.is-camera-screen .capture-control-button.template-control-button.is-active {
+  border-color: #14275e;
+  color: #fff;
+  background: #14275e;
+  box-shadow: 0 0 0 2px rgba(20, 39, 94, 0.3);
+}
+
+.app.is-camera-screen .capture-control-button.template-control-button.is-active:hover:not(:disabled) {
+  color: #fff;
+  background: #14275e;
+}
+
+.app.is-camera-screen .template-control-button:hover:not(:disabled) {
+  background: #fff;
 }
 
 .app.is-camera-screen .capture-control-value {
@@ -1460,14 +1491,6 @@ select {
 
 .app.is-camera-screen .shutter-row .switch-camera-button {
   justify-self: end;
-}
-
-.app.is-camera-screen .shutter-row .template-shutter-button {
-  position: absolute;
-  z-index: 21;
-  top: 50%;
-  left: calc(50% + clamp(38px, 11vw, 52px));
-  transform: translateY(-50%);
 }
 
 .shutter-thumbnail,
