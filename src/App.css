@@ -885,6 +885,39 @@ select {
   gap: 16px;
 }
 
+.tutorial-overlay {
+  align-items: flex-start;
+  padding-top: max(172px, calc(env(safe-area-inset-top) + 160px));
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+
+.tutorial-overlay .tutorial-modal {
+  pointer-events: auto;
+}
+
+.app.is-tutorial-screen .camera-tools,
+.app.is-tutorial-screen .booth-bottom-controls {
+  pointer-events: none;
+}
+
+.app.is-tutorial-screen .camera-tools *,
+.app.is-tutorial-screen .booth-bottom-controls * {
+  pointer-events: none !important;
+}
+
+.tutorial-target {
+  outline: 3px solid #fff;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 8px rgba(215, 25, 32, 0.9), 0 0 24px 12px rgba(215, 25, 32, 0.28);
+  animation: tutorial-target-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes tutorial-target-pulse {
+  50% { outline-offset: 7px; }
+}
+
 .tutorial-step-count {
   color: #657087;
   font-size: 0.78rem;
@@ -909,19 +942,25 @@ select {
 .tutorial-progress {
   display: flex;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .tutorial-progress span {
-  width: 22px;
+  width: 14px;
   height: 6px;
   border-radius: 999px;
   background: #e8ebf0;
 }
 
 .tutorial-progress span.is-current {
-  width: 32px;
+  width: 24px;
   background: var(--red);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-target {
+    animation: none;
+  }
 }
 
 .tutorial-actions,

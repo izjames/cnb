@@ -63,6 +63,53 @@ const PHOTO_RATIOS = [
   { label: '3:4', value: 'three-four', ratio: 3 / 4, ratioUnits: [3, 4] },
   { label: '1:1', value: 'square', ratio: 1, ratioUnits: [1, 1] },
 ]
+const TUTORIAL_STEPS = [
+  {
+    target: 'camera-tools',
+    title: 'Camera controls',
+    description: 'This button shows or hides your camera settings.',
+  },
+  {
+    target: 'flash',
+    title: 'Flash',
+    description: 'Turn on your camera flash when it is available. If this button is disabled, your camera does not support flash here.',
+  },
+  {
+    target: 'timer',
+    title: 'Timer',
+    description: 'Choose a countdown so you have time to get into position.',
+  },
+  {
+    target: 'ratio',
+    title: 'Photo shape',
+    description: 'Tap to cycle through the available photo shapes.',
+  },
+  {
+    target: 'grid',
+    title: 'Grid',
+    description: 'Show or hide guide lines to help position your photo.',
+  },
+  {
+    target: 'template',
+    title: 'Template',
+    description: 'Turn the photo template on or off before you take a picture.',
+  },
+  {
+    target: 'switch-camera',
+    title: 'Switch camera',
+    description: 'Switch between the front and back cameras.',
+  },
+  {
+    target: 'gallery',
+    title: 'Photo gallery',
+    description: 'Open your recent photos here. The thumbnail becomes available after you take a photo.',
+  },
+  {
+    target: 'shutter',
+    title: 'Take a photo',
+    description: 'Tap the red button to take your photo. You can review it and choose to save or retake it.',
+  },
+]
 
 function createPhotoId() {
   return globalThis.crypto?.randomUUID?.()
@@ -939,29 +986,15 @@ function TermsModal({ onAccept }) {
   )
 }
 
-function TutorialModal({ onFinish }) {
-  const steps = [
-    {
-      title: 'Choose your look',
-      description: 'Pick a photo shape, turn the template on or off, and set a timer if you need a moment to pose.',
-    },
-    {
-      title: 'Strike a pose',
-      description: 'Tap the big red shutter to take your photo. You can switch cameras or use the gallery and grid controls whenever you need them.',
-    },
-    {
-      title: 'Keep your favorite',
-      description: 'After the shot, retake it or save it to Google Drive. Your recent photos are in the gallery.',
-    },
-  ]
-  const [stepIndex, setStepIndex] = useState(0)
+function TutorialModal({ onFinish, stepIndex, onStepChange }) {
+  const steps = TUTORIAL_STEPS
   const step = steps[stepIndex]
   const isLastStep = stepIndex === steps.length - 1
 
   return (
-    <div className="modal-overlay">
+    <div className="modal-overlay tutorial-overlay">
       <div className="modal tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
-        <span className="tutorial-step-count">Quick booth tour · {stepIndex + 1} of {steps.length}</span>
+        <span className="tutorial-step-count">Button {stepIndex + 1} of {steps.length}</span>
         <h2 id="tutorial-title" className="tutorial-title">{step.title}</h2>
         <p className="tutorial-copy">{step.description}</p>
         <div className="tutorial-progress" aria-hidden="true">
@@ -976,7 +1009,7 @@ function TutorialModal({ onFinish }) {
               <button
                 type="button"
                 className="btn orange"
-                onClick={() => setStepIndex(index => index - 1)}
+                onClick={() => onStepChange(index => index - 1)}
               >
                 Back
               </button>
@@ -984,9 +1017,9 @@ function TutorialModal({ onFinish }) {
             <button
               type="button"
               className="btn green"
-              onClick={() => (isLastStep ? onFinish() : setStepIndex(index => index + 1))}
+              onClick={() => (isLastStep ? onFinish() : onStepChange(index => index + 1))}
             >
-              {isLastStep ? "Let's go!" : 'Next'}
+              {isLastStep ? "Let's take a photo!" : 'Next'}
             </button>
           </div>
         </div>
@@ -1416,12 +1449,13 @@ function BoothLayout({
   statusContent,
   overlays,
   cameraScreen,
+  tutorialScreen,
   photoRatio,
   cameraControlsStyle,
 }) {
   return (
     <div
-      className={`app${cameraScreen ? ' is-camera-screen' : ''}${resultScreen ? ' is-result-screen' : ''}`}
+      className={`app${cameraScreen ? ' is-camera-screen' : ''}${resultScreen ? ' is-result-screen' : ''}${tutorialScreen ? ' is-tutorial-screen' : ''}`}
       data-show-logo={SHOW_LOGO}
       data-camera-ratio={photoRatio}
       style={{ '--template-image': `url("${cameraTemplate}")` }}
@@ -1526,6 +1560,7 @@ export default function App() {
   const tutorialAlreadySeen = useRef(localStorage.getItem(TUTORIAL_SEEN_KEY) === '1')
   // 'welcome' → 'tnc' → 'tutorial' → 'done'
   const [step, setStep]           = useState('welcome')
+  const [tutorialStepIndex, setTutorialStepIndex] = useState(0)
   const [council, setCouncil]     = useState('')
   const [phase, setPhase]         = useState('camera')
   const [facingMode, setFacingMode] = useState('environment')
@@ -1582,7 +1617,7 @@ export default function App() {
   const cameraAspectValue = cameraCrop
     ? cameraCrop.width / cameraCrop.height
     : selectedPhotoRatio.ratio
-  const cameraScreen = phase === 'camera' && step === 'done'
+  const cameraScreen = phase === 'camera' && (step === 'done' || step === 'tutorial')
   const resultScreen = phase !== 'camera' && step === 'done'
   const fullScreenPreview = cameraScreen || resultScreen
 
@@ -3720,7 +3755,7 @@ export default function App() {
 
   // When step becomes 'done', the <video> element mounts — attach any pending stream
   useEffect(() => {
-    if (step !== 'done') return
+    if (step !== 'done' && step !== 'tutorial') return
     if (pendingStreamRef.current && videoRef.current) {
       videoRef.current.srcObject = pendingStreamRef.current
       pendingStreamRef.current = null
@@ -3759,6 +3794,13 @@ export default function App() {
     hideActionVideo()
   }, [hideActionVideo])
 
+  const startTutorial = useCallback(() => {
+    setTutorialStepIndex(0)
+    setCameraToolsVisible(true)
+    setStep('tutorial')
+    startCamera('environment')
+  }, [startCamera])
+
   const handleWelcomeNext = (selectedCouncil) => {
     setCouncil(selectedCouncil)
     if (alreadySkipped.current) {
@@ -3766,7 +3808,7 @@ export default function App() {
         setStep('done')
         startCamera('environment')
       } else {
-        setStep('tutorial')
+        startTutorial()
       }
     } else {
       setStep('tnc')
@@ -3779,9 +3821,9 @@ export default function App() {
       setStep('done')
       startCamera('environment')
     } else {
-      setStep('tutorial')
+      startTutorial()
     }
-  }, [startCamera])
+  }, [startCamera, startTutorial])
 
   const finishTutorial = useCallback(() => {
     try {
@@ -3791,8 +3833,7 @@ export default function App() {
       console.warn('Unable to save the tutorial preference:', error)
     }
     setStep('done')
-    startCamera('environment')
-  }, [startCamera])
+  }, [])
 
   const flipCamera = useCallback(() => {
     const next = facingMode === 'environment' ? 'user' : 'environment'
@@ -4532,12 +4573,18 @@ export default function App() {
     save(andRetake)
   }
 
+  const tutorialTargetClass = target => (
+    step === 'tutorial' && TUTORIAL_STEPS[tutorialStepIndex]?.target === target
+      ? ' tutorial-target'
+      : ''
+  )
+
   const isFront = facingMode === 'user'
-  const cameraTools = phase === 'camera' && step === 'done' && (
+  const cameraTools = phase === 'camera' && (step === 'done' || step === 'tutorial') && (
     <div className="camera-tools" aria-label="Camera tools">
       <button
         type="button"
-        className={`tool-button camera-tools-toggle ${cameraToolsVisible ? 'is-active' : ''}`}
+        className={`tool-button camera-tools-toggle ${cameraToolsVisible ? 'is-active' : ''}${tutorialTargetClass('camera-tools')}`}
         onClick={() => setCameraToolsVisible(visible => !visible)}
         aria-label={cameraToolsVisible ? 'Hide camera controls' : 'Show camera controls'}
         aria-expanded={cameraToolsVisible}
@@ -4548,7 +4595,7 @@ export default function App() {
       {cameraToolsVisible && (
         <div className="camera-tool-group">
           <button
-            className={`tool-button ${flashEnabled ? 'is-active' : ''}`}
+            className={`tool-button ${flashEnabled ? 'is-active' : ''}${tutorialTargetClass('flash')}`}
             onClick={toggleFlash}
             disabled={!flashSupported}
             aria-label={flashSupported ? `Flash ${flashEnabled ? 'on' : 'off'}` : 'Flash unavailable on this camera'}
@@ -4561,7 +4608,7 @@ export default function App() {
             <div className="capture-control-wrap timer-control">
               <button
                 type="button"
-                className={`capture-control-button timer-button ${timerSeconds > 0 ? 'is-active' : ''}`}
+                className={`capture-control-button timer-button ${timerSeconds > 0 ? 'is-active' : ''}${tutorialTargetClass('timer')}`}
                 onClick={cycleTimer}
                 disabled={countdownActive || photoProcessing}
                 aria-label={timerSeconds > 0 ? `Timer: ${timerSeconds} seconds` : 'Timer: Off'}
@@ -4573,7 +4620,7 @@ export default function App() {
             <div className="capture-control-wrap ratio-control">
               <button
                 type="button"
-                className="capture-control-button ratio-button is-active"
+                className={`capture-control-button ratio-button is-active${tutorialTargetClass('ratio')}`}
                 onClick={cyclePhotoRatio}
                 disabled={countdownActive || photoProcessing}
                 aria-label={`Aspect ratio: ${selectedRatioLabel}`}
@@ -4584,7 +4631,7 @@ export default function App() {
             <div className="capture-control-wrap grid-control">
               <button
                 type="button"
-                className={`capture-control-button grid-button ${showPhotoGrid ? 'is-active' : ''}`}
+                className={`capture-control-button grid-button ${showPhotoGrid ? 'is-active' : ''}${tutorialTargetClass('grid')}`}
                 onClick={() => setShowPhotoGrid(visible => !visible)}
                 aria-label={`Photo grid ${showPhotoGrid ? 'on' : 'off'}`}
                 aria-pressed={showPhotoGrid}
@@ -4598,7 +4645,7 @@ export default function App() {
     </div>
   )
 
-  const mediaContent = step !== 'done'
+  const mediaContent = step !== 'done' && step !== 'tutorial'
     ? null
     : phase === 'camera'
       ? (
@@ -4649,7 +4696,7 @@ export default function App() {
         </>
       )
 
-  const bottomControls = step !== 'done'
+  const bottomControls = step !== 'done' && step !== 'tutorial'
     ? null
     : phase === 'camera'
     ? (
@@ -4657,7 +4704,7 @@ export default function App() {
         <div className="shutter-row">
           <button
             type="button"
-            className="shutter-thumbnail"
+            className={`shutter-thumbnail${tutorialTargetClass('gallery')}`}
             onClick={openGallery}
             disabled={!galleryThumbnailUrl}
             aria-label={galleryThumbnailUrl ? 'Open photo gallery' : 'No photos in gallery'}
@@ -4667,7 +4714,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            className="shutter-button"
+            className={`shutter-button${tutorialTargetClass('shutter')}`}
             onClick={handleShutterClick}
             disabled={photoProcessing}
             aria-label={countdownActive ? 'Cancel countdown' : 'Capture photo'}
@@ -4678,7 +4725,7 @@ export default function App() {
           <div className="template-shutter-control">
             <button
               type="button"
-              className={`capture-control-button template-control-button ${useTemplate ? 'is-active' : ''}`}
+              className={`capture-control-button template-control-button ${useTemplate ? 'is-active' : ''}${tutorialTargetClass('template')}`}
               onClick={toggleTemplate}
               disabled={countdownActive || photoProcessing}
               aria-label={`Use template: ${useTemplate ? 'on' : 'off'}`}
@@ -4690,7 +4737,7 @@ export default function App() {
           </div>
           <button
             type="button"
-            className="switch-camera-button"
+            className={`switch-camera-button${tutorialTargetClass('switch-camera')}`}
             onClick={flipCamera}
             disabled={photoProcessing}
             aria-label="Switch camera"
@@ -4766,9 +4813,10 @@ export default function App() {
     <BoothLayout
       cameraTools={cameraTools}
       mediaBoxRef={cameraStageRef}
-      mediaBoxStyle={step === 'done' ? boothLayoutMetrics.mediaBoxStyle : { display: 'none' }}
+      mediaBoxStyle={cameraScreen || resultScreen ? boothLayoutMetrics.mediaBoxStyle : { display: 'none' }}
       topSpacerMinHeight={boothLayoutMetrics.topSpacerMinHeight}
       cameraScreen={cameraScreen}
+      tutorialScreen={step === 'tutorial'}
       photoRatio={photoRatio}
       resultScreen={resultScreen}
       mediaContent={mediaContent}
@@ -4800,7 +4848,13 @@ export default function App() {
           )}
           {step === 'welcome' && <WelcomeModal onNext={handleWelcomeNext} />}
           {step === 'tnc' && <TermsModal onAccept={acceptTnc} />}
-          {step === 'tutorial' && <TutorialModal onFinish={finishTutorial} />}
+          {step === 'tutorial' && (
+            <TutorialModal
+              onFinish={finishTutorial}
+              stepIndex={tutorialStepIndex}
+              onStepChange={setTutorialStepIndex}
+            />
+          )}
           {confirm && (
             <div className="modal-overlay">
               <div className="modal">
