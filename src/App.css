@@ -908,7 +908,7 @@ select {
 }
 
 .tutorial-target {
-  outline: 3px solid #fff;
+  outline: 3px solid #c8102e;
   outline-offset: 4px;
   box-shadow: 0 0 0 8px rgba(215, 25, 32, 0.9), 0 0 24px 12px rgba(215, 25, 32, 0.28);
   animation: tutorial-target-pulse 1.4s ease-in-out infinite;
