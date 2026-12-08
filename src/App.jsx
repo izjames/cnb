@@ -1059,7 +1059,7 @@ function PhotoGallery({
               )}
             </div>
             <div className="gallery-photo-meta">
-              <span>{new Date(selectedPhoto.createdAt).toLocaleString()}</span>
+              <span>{new Date(selectedPhoto.createdAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}</span>
               <span className={`gallery-save-badge ${selectedPhoto.savedToDrive ? 'is-saved' : ''}`}>
                 {selectedPhoto.savedToDrive ? 'Saved ✓' : 'Not saved'}
               </span>

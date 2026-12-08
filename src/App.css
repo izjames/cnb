@@ -1478,7 +1478,7 @@ select {
   top: 85.7%;
   left: 50%;
   display: grid;
-  width: min(100%, 480px);
+  width: min(100%, 340px);
   align-items: center;
   grid-template-columns: 1fr auto 1fr;
   transform: translate(-50%, -50%);
