@@ -33,14 +33,20 @@ function saveFile(base64Data, requestedFileName, mimeType) {
       throw new Error("Missing image data.");
     }
 
-    const safeMimeType = mimeType || "image/png";
+    const requestedMimeType = String(mimeType || "image/png")
+      .toLowerCase()
+      .split(";")[0]
+      .trim();
+    const safeMimeType = requestedMimeType === "image/jpg"
+      ? "image/jpeg"
+      : requestedMimeType;
     const extension = safeMimeType === "image/jpeg"
       ? "jpg"
       : safeMimeType === "image/png"
         ? "png"
         : null;
     if (!extension) {
-      throw new Error("Only JPEG and PNG images are supported.");
+      throw new Error("Only PNG, JPG, and JPEG images are supported.");
     }
 
     const folder = DriveApp.getFolderById(FOLDER_ID);
@@ -49,9 +55,9 @@ function saveFile(base64Data, requestedFileName, mimeType) {
     const cleanBase64 = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
     const safeFileName = String(requestedFileName || "Unknown").trim()
       .replace(/[\/\\:*?"<>|]/g, "_");
-    const extensionPattern = new RegExp("\\." + extension + "$", "i");
-    const finalFileName = extensionPattern.test(safeFileName)
-      ? safeFileName
+    const imageExtensionPattern = /\.(?:png|jpe?g)$/i;
+    const finalFileName = imageExtensionPattern.test(safeFileName)
+      ? safeFileName.replace(imageExtensionPattern, "." + extension)
       : "RCY CYA - " + safeFileName + "." + extension;
 
     const decodedData = Utilities.base64Decode(cleanBase64);
