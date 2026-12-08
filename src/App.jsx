@@ -1490,6 +1490,7 @@ function BoothLayout({
 
 export default function App() {
   const videoRef   = useRef(null)
+  const restartCameraAfterSaluteRef = useRef(null)
   const canvasRef  = useRef(null)
   const finalPhotoCanvasRef = useRef(null)
   const streamRef  = useRef(null)
@@ -3521,12 +3522,16 @@ export default function App() {
     setSaluteFading(false)
     saluteVideoRef.current?.pause()
     if (resumeCamera) {
-      setPreviewSrc(null)
-      setDriveUrl(null)
-      setStatus('')
-      setPhotoProcessing(false)
-      finalPhotoCanvasRef.current = null
-      setPhase('camera')
+      if (streamRef.current?.active) {
+        setPreviewSrc(null)
+        setDriveUrl(null)
+        setStatus('')
+        setPhotoProcessing(false)
+        finalPhotoCanvasRef.current = null
+        setPhase('camera')
+      } else {
+        void restartCameraAfterSaluteRef.current?.()
+      }
     }
   }, [])
 
@@ -3714,6 +3719,8 @@ export default function App() {
     }
     captureTriggeredRef.current = false
     if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop())
+    streamRef.current = null
+    pendingStreamRef.current = null
     setPreviewSrc(null)
     setStatus('')
     setDriveUrl(null)
@@ -3766,6 +3773,10 @@ export default function App() {
       setStatus('⚠️ Camera access denied or unavailable.')
     }
   }, [clearCountdown, hideActionVideo, hideSavingOverlayNow])
+
+  useEffect(() => {
+    restartCameraAfterSaluteRef.current = () => startCamera(facingMode)
+  }, [facingMode, startCamera])
 
   // Attach an available camera stream when the live video element mounts.
   useEffect(() => {
