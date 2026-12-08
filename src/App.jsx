@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react'
 import './App.css'
 import {
+  ENABLE_POST_CAPTURE_TEMPLATE,
   SHOW_LOGO,
   SHOW_LOGOS_ON_CAMERA,
   SHARED_DEVICE,
@@ -31,6 +32,7 @@ const butidPhotographer3sWebpSrc = '/animation/butid-photographer-from-088.webp'
 const butidPhotographerOffWebpSrc = '/animation/butid-photographer-from-350.webp'
 const butidHappySpinWebpSrc = '/animation/butid-happy-spin.webp'
 const badgeRibbon = '/animation/badge-ribbon.png'
+const template = '/rcy-template-logo.png'
 const cameraTemplate = SHOW_LOGOS_ON_CAMERA
   ? '/rcy-template-logo.png'
   : '/rcy-template-nologo.png'
@@ -41,33 +43,20 @@ const UPLOAD_ENDPOINT = '/.netlify/functions/upload-photo'
 const TNC_SKIP_KEY = 'tnc_skip_v1'
 const PHOTO_RATIO_STORAGE_KEY = 'photoRatio'
 const PHOTO_TIMER_STORAGE_KEY = 'photoTimerSeconds'
-const PHOTO_FRAME_STORAGE_KEY = 'photoFrameEnabled'
 const PHOTO_TIMER_OPTIONS = [0, 3, 5, 10]
 const BUTID_FLASH_TIME = 3.88
 const BUTID_CAPTURE_SPOT_STORAGE_KEY = 'butidLastCaptureSpot'
 const BUTID_PHOTOGRAPHER_HEIGHT = 220
 const BUTID_PHOTOGRAPHER_ASPECT = 718 / 924
 const BUTID_MAX_PHOTOGRAPHER_WIDTH = BUTID_PHOTOGRAPHER_HEIGHT * 1.1 * BUTID_PHOTOGRAPHER_ASPECT
+const PHOTO_TEMPLATE_AREA_SIZE = 0.68
+const PHOTO_TEMPLATE_AREA_TOP = 0.22
 const CAMERA_LOGO_BLOCK_RATIO = 0.22
 const PHOTO_RATIOS = [
   { label: '9:16', value: 'nine-sixteen', ratio: 9 / 16, ratioUnits: [9, 16] },
   { label: '3:4', value: 'three-four', ratio: 3 / 4, ratioUnits: [3, 4] },
   { label: '1:1', value: 'square', ratio: 1, ratioUnits: [1, 1] },
 ]
-const PHOTO_FRAMES = {
-  'nine-sixteen': {
-    src: '/frames/rcy-frame-9x16-rect.png',
-    window: { left: 0.06, top: 0.1322, width: 0.88, height: 0.8031, centerY: 0.5337 },
-  },
-  'three-four': {
-    src: '/frames/rcy-frame-3x4-rect.png',
-    window: { left: 0.06, top: 0.1762, width: 0.88, height: 0.7375, centerY: 0.545 },
-  },
-  square: {
-    src: '/frames/rcy-frame-1x1-rect.png',
-    window: { left: 0.06, top: 0.235, width: 0.88, height: 0.65, centerY: 0.56 },
-  },
-}
 
 function createPhotoId() {
   return globalThis.crypto?.randomUUID?.()
@@ -113,62 +102,17 @@ function canSharePhotoFile(photo) {
   return navigator.canShare({ files: [file] })
 }
 
-function getCropRect(width, height, ratio, verticalPosition = 0.5) {
-  const clampedPosition = Math.min(1, Math.max(0, verticalPosition))
-  const coverHeight = Math.min(height, width / ratio)
-  const maxHeightForPosition = height / (2 * Math.max(clampedPosition, 1 - clampedPosition))
-  const cropHeight = Math.min(coverHeight, maxHeightForPosition)
-  const cropWidth = cropHeight * ratio
-  const y = Math.max(0, Math.min(height - cropHeight, height / 2 - cropHeight * clampedPosition))
-  return { x: (width - cropWidth) / 2, y, width: cropWidth, height: cropHeight }
-}
+function getCropRect(width, height, ratio) {
+  const sourceRatio = width / height
+  const targetRatio = ratio
 
-function getStoredPhotoFramePreference() {
-  try {
-    const storedValue = localStorage.getItem(PHOTO_FRAME_STORAGE_KEY)
-    return storedValue !== 'off'
-  } catch (error) {
-    console.warn(`Unable to read ${PHOTO_FRAME_STORAGE_KEY} from local storage:`, error)
-    return true
-  }
-}
-
-function getFrameAnimationAreas(stage, defaultInset) {
-  const stageRect = stage.getBoundingClientRect()
-  const app = stage.closest('.app')
-  const frame = PHOTO_FRAMES[app?.dataset.cameraRatio]
-  if (app?.dataset.photoFrame !== 'on' || !frame) {
-    return {
-      middleRect: {
-        left: stageRect.left + stageRect.width * defaultInset,
-        right: stageRect.right - stageRect.width * defaultInset,
-        top: stageRect.top + stageRect.height * defaultInset,
-        bottom: stageRect.bottom - stageRect.height * defaultInset,
-      },
-      logoRect: null,
-    }
+  if (sourceRatio > targetRatio) {
+    const cropWidth = height * targetRatio
+    return { x: (width - cropWidth) / 2, y: 0, width: cropWidth, height }
   }
 
-  const windowRect = {
-    left: stageRect.left + stageRect.width * frame.window.left,
-    right: stageRect.left + stageRect.width * (frame.window.left + frame.window.width),
-    top: stageRect.top + stageRect.height * frame.window.top,
-    bottom: stageRect.top + stageRect.height * (frame.window.top + frame.window.height),
-  }
-  return {
-    middleRect: {
-      left: windowRect.left + windowRect.width * 0.25,
-      right: windowRect.right - windowRect.width * 0.25,
-      top: windowRect.top + windowRect.height * 0.25,
-      bottom: windowRect.bottom - windowRect.height * 0.25,
-    },
-    logoRect: {
-      left: stageRect.left,
-      right: stageRect.right,
-      top: stageRect.top,
-      bottom: windowRect.top,
-    },
-  }
+  const cropHeight = width / targetRatio
+  return { x: 0, y: (height - cropHeight) / 2, width, height: cropHeight }
 }
 
 function getPhotoCanvasSize(crop, ratio) {
@@ -1286,7 +1230,6 @@ function BoothLayout({
   overlays,
   cameraScreen,
   photoRatio,
-  photoFrame,
   cameraControlsStyle,
 }) {
   return (
@@ -1294,7 +1237,6 @@ function BoothLayout({
       className={`app${cameraScreen ? ' is-camera-screen' : ''}${resultScreen ? ' is-result-screen' : ''}`}
       data-show-logo={SHOW_LOGO}
       data-camera-ratio={photoRatio}
-      data-photo-frame={photoFrame ? 'on' : 'off'}
       style={{ '--template-image': `url("${cameraTemplate}")` }}
     >
       {overlays}
@@ -1322,7 +1264,7 @@ function BoothLayout({
 export default function App() {
   const videoRef   = useRef(null)
   const canvasRef  = useRef(null)
-  const frameImageRef = useRef(null)
+  const templateRef = useRef(null)
   const streamRef  = useRef(null)
   const cameraStageRef = useRef(null)
   const actionVideoRef = useRef(null)
@@ -1406,7 +1348,7 @@ export default function App() {
   const [confirm, setConfirm]     = useState(null)
   const [flashSupported, setFlashSupported] = useState(false)
   const [flashEnabled, setFlashEnabled] = useState(false)
-  const [useTemplate, setUseTemplate] = useState(getStoredPhotoFramePreference)
+  const [useTemplate, setUseTemplate] = useState(false)
   const [photoRatio, setPhotoRatio] = useState(() => (
     getStoredPhotoRatio()
   ))
@@ -1443,20 +1385,11 @@ export default function App() {
   const isSaluteTest = testMode === 'salute'
 
   const pendingStreamRef = useRef(null)
-  const selectedPhotoFrame = PHOTO_FRAMES[photoRatio]
   const selectedPhotoRatio = PHOTO_RATIOS.find(option => option.value === photoRatio)
   const selectedRatioLabel = selectedPhotoRatio?.label
-  const cameraCenterY = useTemplate ? selectedPhotoFrame.window.centerY : 0.5
   const cameraCrop = cameraSize
-    ? getCropRect(cameraSize.width, cameraSize.height, selectedPhotoRatio.ratio, cameraCenterY)
+    ? getCropRect(cameraSize.width, cameraSize.height, selectedPhotoRatio.ratio)
     : null
-  const cameraCoverHeight = cameraSize
-    ? Math.min(cameraSize.height, cameraSize.width / selectedPhotoRatio.ratio)
-    : 0
-  const cameraZoom = cameraCrop ? cameraCoverHeight / cameraCrop.height : 1
-  const cameraVideoTransform = useTemplate
-    ? `translateY(${(cameraCenterY - 0.5) * 100}%) scale(${cameraZoom})${facingMode === 'user' ? ' scaleX(-1)' : ''}`
-    : undefined
   const cameraAspectValue = cameraCrop
     ? cameraCrop.width / cameraCrop.height
     : selectedPhotoRatio.ratio
@@ -1526,23 +1459,6 @@ export default function App() {
     video.preload = 'auto'
     video.load()
   }, [dancePreloadRequested])
-
-  useEffect(() => {
-    if (!cameraScreen) return undefined
-
-    const preloadedFrames = Object.values(PHOTO_FRAMES).map(frame => {
-      const image = new Image()
-      image.onerror = () => console.error(`Unable to preload RCY frame: ${frame.src}`)
-      image.src = frame.src
-      return image
-    })
-    return () => {
-      preloadedFrames.forEach(image => {
-        image.onload = null
-        image.onerror = null
-      })
-    }
-  }, [cameraScreen])
 
   useLayoutEffect(() => {
     let frame = null
@@ -1762,15 +1678,18 @@ export default function App() {
 
     const getPeekPosition = (spot, width, height) => {
       const cameraRect = stage.getBoundingClientRect()
-      const frameAreas = getFrameAnimationAreas(stage, 0.4)
       const topBarRect = document.querySelector('.top-bar')?.getBoundingClientRect()
-      const middleRect = frameAreas.middleRect
+      const middleRect = {
+        left: cameraRect.left + cameraRect.width * 0.4,
+        right: cameraRect.right - cameraRect.width * 0.4,
+        top: cameraRect.top + cameraRect.height * 0.4,
+        bottom: cameraRect.bottom - cameraRect.height * 0.4,
+      }
       const controlRects = [...document.querySelectorAll(
         '.camera-tools, .camera-tools button, .capture-control-wrap, .capture-control-button, .capture-control-value, .shutter-row, .shutter-button',
       )].map(element => element.getBoundingClientRect())
       const logoRect = getCameraLogoNoGoRect()
       if (logoRect) controlRects.push(logoRect)
-      if (frameAreas.logoRect) controlRects.push(frameAreas.logoRect)
       const bottomControlsTop = Math.min(
         ...[...document.querySelectorAll(
           '.capture-control-wrap, .capture-control-button, .capture-control-value, .shutter-row, .shutter-button',
@@ -1832,14 +1751,17 @@ export default function App() {
 
     const getPointUpPosition = (width, height, rotation) => {
       const cameraRect = stage.getBoundingClientRect()
-      const frameAreas = getFrameAnimationAreas(stage, 0.4)
       const controlRects = [...document.querySelectorAll(
         'button, label, .capture-control-value, .status, .camera-tools, .shutter-row',
       )].map(element => element.getBoundingClientRect())
       const logoRect = getCameraLogoNoGoRect()
       if (logoRect) controlRects.push(logoRect)
-      if (frameAreas.logoRect) controlRects.push(frameAreas.logoRect)
-      const middleRect = frameAreas.middleRect
+      const middleRect = {
+        left: cameraRect.left + cameraRect.width * 0.4,
+        right: cameraRect.right - cameraRect.width * 0.4,
+        top: cameraRect.top + cameraRect.height * 0.4,
+        bottom: cameraRect.bottom - cameraRect.height * 0.4,
+      }
       const radians = Math.abs(rotation) * Math.PI / 180
       const rotatedWidth = Math.abs(width * Math.cos(radians)) + Math.abs(height * Math.sin(radians))
       const rotatedHeight = Math.abs(height * Math.cos(radians)) + Math.abs(width * Math.sin(radians))
@@ -1923,8 +1845,7 @@ export default function App() {
       video.pause()
       video.style.opacity = '0'
       const landscapeScale = getLandscapeAnimationScale(stage.getBoundingClientRect())
-      const frameScale = stage.closest('.app')?.dataset.photoFrame === 'on' ? 0.65 : 1
-      const sizeFactor = (0.9 + Math.random() * 0.2) * landscapeScale * frameScale
+      const sizeFactor = (0.9 + Math.random() * 0.2) * landscapeScale
       let selectedSpot = null
       let position = null
       let width = 0
@@ -1946,7 +1867,6 @@ export default function App() {
           : getPeekPosition(candidate, candidateWidth, candidateHeight)
         if (!candidatePosition && isPointUp) {
           const cameraRect = stage.getBoundingClientRect()
-          const frameAreas = getFrameAnimationAreas(stage, 0.4)
           const pointUpRadians = Math.abs(candidateRotation) * Math.PI / 180
           const rotatedWidth = Math.abs(candidateWidth * Math.cos(pointUpRadians))
             + Math.abs(candidateHeight * Math.sin(pointUpRadians))
@@ -1957,14 +1877,18 @@ export default function App() {
           )].map(element => element.getBoundingClientRect())
           const fallbackLogoRect = getCameraLogoNoGoRect()
           if (fallbackLogoRect) fallbackControls.push(fallbackLogoRect)
-          if (frameAreas.logoRect) fallbackControls.push(frameAreas.logoRect)
           const corners = [
             { area: 'camera-nw', centerX: cameraRect.left + candidateWidth / 2, centerY: cameraRect.top + candidateHeight / 2 },
             { area: 'camera-ne', centerX: cameraRect.right - candidateWidth / 2, centerY: cameraRect.top + candidateHeight / 2 },
             { area: 'camera-sw', centerX: cameraRect.left + candidateWidth / 2, centerY: cameraRect.bottom - candidateHeight / 2 },
             { area: 'camera-se', centerX: cameraRect.right - candidateWidth / 2, centerY: cameraRect.bottom - candidateHeight / 2 },
           ]
-          const middleRect = frameAreas.middleRect
+          const middleRect = {
+            left: cameraRect.left + cameraRect.width * 0.4,
+            right: cameraRect.right - cameraRect.width * 0.4,
+            top: cameraRect.top + cameraRect.height * 0.4,
+            bottom: cameraRect.bottom - cameraRect.height * 0.4,
+          }
           const getCornerRect = corner => ({
             left: corner.centerX - rotatedWidth / 2,
             right: corner.centerX + rotatedWidth / 2,
@@ -2302,9 +2226,7 @@ export default function App() {
       ? previous.baseSizeFactor ?? previous.sizeFactor
       : 0.9 + Math.random() * 0.2
     const landscapeScale = getLandscapeAnimationScale(stageRect)
-    const templateEnabled = stage.closest('.app')?.dataset.photoFrame === 'on'
-    const frameScale = templateEnabled ? 0.5 : 1
-    const sizeFactor = baseSizeFactor * landscapeScale * frameScale
+    const sizeFactor = baseSizeFactor * landscapeScale
     const width = BUTID_PHOTOGRAPHER_HEIGHT * sizeFactor * BUTID_PHOTOGRAPHER_ASPECT
     const height = BUTID_PHOTOGRAPHER_HEIGHT * sizeFactor
     const leftSpace = stageRect.left - 8
@@ -2318,8 +2240,6 @@ export default function App() {
     )].map(element => element.getBoundingClientRect())
     const logoRect = getCameraLogoNoGoRect()
     if (logoRect) controlRects.push(logoRect)
-    const frameAreas = getFrameAnimationAreas(stage, 0.4)
-    if (frameAreas.logoRect) controlRects.push(frameAreas.logoRect)
     const radians = Math.abs(rotation) * Math.PI / 180
 
     const makeCandidate = (spot, side, requestedLeft, requestedTop, corner = false, fallback = false) => {
@@ -2335,7 +2255,7 @@ export default function App() {
       const top = Math.min(maxTop, Math.max(minTop, requestedTop))
       const bottom = top + height
       const spinHeight = 270 * sizeFactor
-      const safetyHeight = Math.max(spinHeight, 289 * landscapeScale * frameScale)
+      const safetyHeight = Math.max(spinHeight, 289 * landscapeScale)
       const safetyTop = bottom - safetyHeight
       const centerX = left + width / 2
       const centerY = safetyTop + safetyHeight / 2
@@ -2366,7 +2286,12 @@ export default function App() {
         top: rect.top - 8,
         bottom: rect.bottom + 8,
       }))
-      const middleRect = frameAreas.middleRect
+      const middleRect = {
+        left: stageRect.left + stageRect.width * 0.4,
+        right: stageRect.right - stageRect.width * 0.4,
+        top: stageRect.top + stageRect.height * 0.4,
+        bottom: stageRect.bottom - stageRect.height * 0.4,
+      }
       const overlapWidth = Math.max(
         0,
         Math.min(left + width, stageRect.right) - Math.max(left, stageRect.left),
@@ -2382,8 +2307,7 @@ export default function App() {
           - Math.max(actualVisualRect.top, middleRect.top),
       )
       const overlapsMiddle = middleOverlapWidth * middleOverlapHeight
-        > rotatedWidth * rotatedHeight
-          * (stage.closest('.app')?.dataset.photoFrame === 'on' ? 0 : 0.08)
+        > rotatedWidth * rotatedHeight * 0.08
       const withinViewport = (
         actualVisualRect.left >= 8
         && actualVisualRect.top >= 8
@@ -2413,7 +2337,6 @@ export default function App() {
         sizeFactor,
         baseSizeFactor,
         landscapeScale,
-        frameScale,
         corner,
         fallback,
         overlap: overlapWidth,
@@ -2436,17 +2359,6 @@ export default function App() {
       if (sideSpace < 120) {
         addCandidate(`bottom-${side}`, side, edgeLeft, lowerCornerTop, 'bottom-corner', true)
         addCandidate(`${side}-edge-bottom`, side, edgeLeft, lowerEdgeTop, 'bottom-edge')
-        if (templateEnabled) {
-          for (const [label, fraction] of [['upper', 0.2], ['middle', 0.5], ['lower', 0.8]]) {
-            addCandidate(
-              `${side}-edge-${label}`,
-              side,
-              edgeLeft,
-              stageRect.top + stageRect.height * fraction - height / 2,
-              'edge',
-            )
-          }
-        }
       } else if (sideSpace >= width + 8) {
         const outsideLeft = side === 'left'
           ? stageRect.left - width - 8
@@ -2484,10 +2396,7 @@ export default function App() {
         window.innerHeight - 8,
         ...bottomControls.map(rect => rect.top),
       ) - 8
-      const safetyHeight = Math.max(
-        270 * sizeFactor,
-        289 * landscapeScale * frameScale,
-      ) + width * 0.12
+      const safetyHeight = Math.max(270 * sizeFactor, 289 * landscapeScale) + width * 0.12
       const top = safeTop + safetyHeight - height
       if (top + height <= safeBottom) {
         for (const side of ['left', 'right']) {
@@ -2601,12 +2510,10 @@ export default function App() {
     const placement = actionPlacementRef.current
     if (!video || !placement) return null
 
-    const height = 289 * (placement.landscapeScale ?? 1) * (placement.frameScale ?? 1)
+    const height = 289 * (placement.landscapeScale ?? 1)
     const width = height * (718 / 1212)
-    const stageElement = cameraStageRef.current
-    const stage = stageElement?.getBoundingClientRect()
-    const isCameraScreen = stageElement?.closest('.app')?.classList.contains('is-camera-screen') ?? false
-    const frameAreas = stageElement ? getFrameAnimationAreas(stageElement, 0.25) : null
+    const stage = cameraStageRef.current?.getBoundingClientRect()
+    const isCameraScreen = cameraStageRef.current?.closest('.app')?.classList.contains('is-camera-screen') ?? false
     const stageRect = stage && stage.width > 0 && stage.height > 0
       ? stage
       : {
@@ -2667,7 +2574,6 @@ export default function App() {
       .filter(rect => rect.width > 0 && rect.height > 0)
     const logoRect = getCameraLogoNoGoRect()
     if (logoRect && logoRect.width > 0 && logoRect.height > 0) controls.push(logoRect)
-    if (frameAreas?.logoRect) controls.push(frameAreas.logoRect)
     const overlapArea = (rect, other, padding = 8) => (
       Math.max(0, Math.min(rect.right, other.right + padding) - Math.max(rect.left, other.left - padding))
       * Math.max(0, Math.min(rect.bottom, other.bottom + padding) - Math.max(rect.top, other.top - padding))
@@ -2678,7 +2584,7 @@ export default function App() {
       && candidate.right <= window.innerWidth - 8
       && candidate.bottom <= window.innerHeight - 8
     )
-    const middleRect = frameAreas?.middleRect ?? {
+    const middleRect = {
       left: stageRect.left + stageRect.width * 0.25,
       right: stageRect.right - stageRect.width * 0.25,
       top: stageRect.top + stageRect.height * 0.25,
@@ -3569,6 +3475,7 @@ export default function App() {
     setStatus('')
     setDriveUrl(null)
     setPhase('camera')
+    setUseTemplate(false)
     setCameraSize(null)
     setFlashSupported(false)
     setFlashEnabled(false)
@@ -3692,10 +3599,98 @@ export default function App() {
     }
   }
 
+  const createPhotoCanvas = useCallback((withTemplate) => {
+    const photo = canvasRef.current
+    const frame = templateRef.current
+    if (!photo?.width || !photo?.height) {
+      throw new Error('Photo is not available. Please retake it.')
+    }
+    if (!withTemplate) return photo
+    if (!frame?.naturalWidth || !frame?.naturalHeight) {
+      throw new Error('The RCY CYA template could not be loaded.')
+    }
+
+    const targetAspect = selectedPhotoRatio?.ratio ?? PHOTO_RATIOS[0].ratio
+    const frameCrop = getCropRect(frame.naturalWidth, frame.naturalHeight, targetAspect)
+    const output = document.createElement('canvas')
+    output.width = Math.round(frameCrop.width)
+    output.height = Math.round(frameCrop.height)
+    const ctx = output.getContext('2d')
+    if (!ctx) throw new Error('Could not prepare the photo for saving.')
+
+    ctx.drawImage(
+      frame,
+      frameCrop.x,
+      frameCrop.y,
+      frameCrop.width,
+      frameCrop.height,
+      0,
+      0,
+      output.width,
+      output.height,
+    )
+    const photoAspect = photo.width / photo.height
+    const areaWidth = Math.min(
+      output.width * PHOTO_TEMPLATE_AREA_SIZE,
+      output.height * PHOTO_TEMPLATE_AREA_SIZE * photoAspect,
+    )
+    const areaHeight = areaWidth / photoAspect
+    const area = {
+      x: (output.width - areaWidth) / 2,
+      y: output.height * PHOTO_TEMPLATE_AREA_TOP,
+      width: areaWidth,
+      height: areaHeight,
+    }
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(area.x, area.y, area.width, area.height)
+    ctx.clip()
+    ctx.drawImage(
+      photo,
+      0,
+      0,
+      photo.width,
+      photo.height,
+      area.x,
+      area.y,
+      area.width,
+      area.height,
+    )
+    ctx.restore()
+    return output
+  }, [selectedPhotoRatio?.ratio])
+
+  const handleTemplateChange = (event) => {
+    if (!ENABLE_POST_CAPTURE_TEMPLATE) return
+    const enabled = event.target.checked
+    try {
+      const finalPhotoCanvas = createPhotoCanvas(enabled)
+      setPreviewSrc(finalPhotoCanvas.toDataURL('image/png'))
+      setUseTemplate(enabled)
+      setStatus('')
+      const photoId = lastGalleryPhotoIdRef.current
+      if (photoId) {
+        void canvasToBlob(finalPhotoCanvas).then(async blob => {
+          await galleryPhotoWriteRef.current
+          const updated = await updateGalleryPhoto(photoId, { blob })
+          if (!updated) return
+          galleryDataRevisionRef.current += 1
+          if (latestGalleryPhotoIdRef.current === photoId) {
+            setGalleryThumbnailFromBlob(blob)
+          }
+        }).catch(error => {
+          console.warn('Unable to update the gallery photo with its selected template:', error)
+        })
+      }
+    } catch (error) {
+      setStatus(error.message)
+    }
+  }
+
   const capture = useCallback(() => {
     const video  = videoRef.current
     const canvas = canvasRef.current
-    const frame = useTemplate ? frameImageRef.current : null
     if (!video?.videoWidth) {
       photoLoopCaptureResolverRef.current?.({
         played: false,
@@ -3703,14 +3698,6 @@ export default function App() {
       })
       clearCountdown()
       setStatus('Camera is still starting. Try again in a moment.')
-      return
-    }
-    if (!canvas) {
-      setStatus('Could not prepare the photo for capture.')
-      return
-    }
-    if (useTemplate && (!frame?.complete || !frame.naturalWidth || !frame.naturalHeight)) {
-      setStatus('The RCY frame is still loading. Please wait a moment and try again.')
       return
     }
     if (captureTriggeredRef.current) return
@@ -3731,32 +3718,16 @@ export default function App() {
     clearCountdown(true)
     stopPeekRef.current()
     const ratio = selectedPhotoRatio?.ratio ?? PHOTO_RATIOS[0].ratio
-    const crop = getCropRect(
-      video.videoWidth,
-      video.videoHeight,
-      ratio,
-      useTemplate ? selectedPhotoFrame.window.centerY : 0.5,
-    )
-    const outputSize = useTemplate
-      ? { width: frame.naturalWidth, height: frame.naturalHeight }
-      : getPhotoCanvasSize(crop, ratio)
+    const crop = getCropRect(video.videoWidth, video.videoHeight, ratio)
+    const outputSize = getPhotoCanvasSize(crop, ratio)
     canvas.width = outputSize.width
     canvas.height = outputSize.height
     const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      captureTriggeredRef.current = false
-      resumePeekRef.current()
-      setStatus('Could not prepare the photo for capture.')
-      return
-    }
-    ctx.save()
     if (facingMode === 'user') {
       ctx.translate(canvas.width, 0)
       ctx.scale(-1, 1)
     }
     ctx.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height)
-    ctx.restore()
-    if (frame) ctx.drawImage(frame, 0, 0, canvas.width, canvas.height)
     if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop())
     const photoId = createPhotoId()
     const createdAt = Date.now()
@@ -3799,9 +3770,7 @@ export default function App() {
     playPostCaptureSpin,
     selectedPhotoRatio?.label,
     selectedPhotoRatio?.ratio,
-    selectedPhotoFrame.window.centerY,
     setGalleryThumbnailFromBlob,
-    useTemplate,
   ])
   const setTimerPreference = useCallback(nextTimer => {
     setTimerSeconds(nextTimer)
@@ -3827,15 +3796,10 @@ export default function App() {
     } catch (error) {
       console.warn('Unable to save the photo ratio preference:', error)
     }
-  }
-
-  const togglePhotoFrame = () => {
-    const enabled = !useTemplate
-    setUseTemplate(enabled)
     try {
-      localStorage.setItem(PHOTO_FRAME_STORAGE_KEY, enabled ? 'on' : 'off')
+      sessionStorage.setItem(PHOTO_RATIO_STORAGE_KEY, nextRatio)
     } catch (error) {
-      console.warn('Unable to save the photo frame preference:', error)
+      console.warn('Unable to save the session photo ratio preference:', error)
     }
   }
 
@@ -4067,10 +4031,9 @@ export default function App() {
     let base64
     let uploadBlobPromise
     try {
-      const uploadCanvas = canvasRef.current
-      if (!uploadCanvas?.width || !uploadCanvas.height) {
-        throw new Error('Photo is not available. Please retake it.')
-      }
+      const uploadCanvas = createPhotoCanvas(
+        ENABLE_POST_CAPTURE_TEMPLATE && useTemplate,
+      )
       base64 = uploadCanvas.toDataURL('image/png').split(',')[1]
       uploadBlobPromise = canvasToBlob(uploadCanvas).catch(error => {
         console.warn('Unable to prepare the saved photo for the local gallery:', error)
@@ -4456,19 +4419,6 @@ export default function App() {
                 <span className="capture-control-face">{selectedRatioLabel}</span>
               </button>
             </div>
-            <div className="capture-control-wrap template-control">
-              <button
-                type="button"
-                className={`capture-control-button template-button ${useTemplate ? 'is-active' : ''}`}
-                onClick={togglePhotoFrame}
-                disabled={countdownActive}
-                aria-label={`Template ${useTemplate ? 'On' : 'Off'}`}
-                aria-pressed={useTemplate}
-              >
-                <span className="capture-control-face">{useTemplate ? 'On' : 'Off'}</span>
-              </button>
-              <span className="capture-control-value">Template</span>
-            </div>
             <div className="capture-control-wrap grid-control">
               <button
                 type="button"
@@ -4491,44 +4441,24 @@ export default function App() {
     : phase === 'camera'
       ? (
         <>
-          <div className="camera-video-viewport">
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              onLoadedMetadata={event => {
-                const video = event.currentTarget
-                const size = { width: video.videoWidth, height: video.videoHeight }
-                const track = video.srcObject?.getVideoTracks?.()[0]
-                setCameraSize(size)
-                console.log('Camera stream dimensions:', `${size.width}x${size.height}`, {
-                  facingMode,
-                  settings: track?.getSettings?.(),
-                })
-              }}
-              className={`video ${isFront ? 'mirror' : ''}`}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectPosition: 'center',
-                transform: cameraVideoTransform,
-              }}
-            />
-          </div>
-          {useTemplate && (
-            <img
-              ref={frameImageRef}
-              src={selectedPhotoFrame.src}
-              alt=""
-              aria-hidden="true"
-              className="camera-frame-overlay"
-              onError={() => {
-                console.error(`Unable to load RCY frame: ${selectedPhotoFrame.src}`)
-                setStatus('The selected RCY frame could not be loaded.')
-              }}
-            />
-          )}
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            onLoadedMetadata={event => {
+              const video = event.currentTarget
+              const size = { width: video.videoWidth, height: video.videoHeight }
+              const track = video.srcObject?.getVideoTracks?.()[0]
+              setCameraSize(size)
+              console.log('Camera stream dimensions:', `${size.width}x${size.height}`, {
+                facingMode,
+                settings: track?.getSettings?.(),
+              })
+            }}
+            className={`video ${isFront ? 'mirror' : ''}`}
+            style={{ width: '100%', height: '100%' }}
+          />
           {showPhotoGrid && (
             <div className="camera-grid-overlay" aria-hidden="true">
               <span className="camera-grid-line camera-grid-line-vertical camera-grid-line-first" />
@@ -4616,10 +4546,21 @@ export default function App() {
             </div>
           )
           : (
-            <div className="preview-actions">
+            <div className={`preview-actions${ENABLE_POST_CAPTURE_TEMPLATE ? ' has-template' : ''}`}>
               <button className="action-button secondary" onClick={retake} disabled={phase === 'uploading'} aria-label="Retake photo">
                 <Icon name="retake" />
               </button>
+              {ENABLE_POST_CAPTURE_TEMPLATE && (
+                <label className="template-toggle result-template-toggle">
+                  <input
+                    type="checkbox"
+                    checked={useTemplate}
+                    onChange={handleTemplateChange}
+                  />
+                  <span className="template-switch" aria-hidden="true" />
+                  <span>Use template</span>
+                </label>
+              )}
               <button className="action-button primary" onClick={() => askConfirm('save')} disabled={phase === 'uploading'} aria-label="Save photo">
                 <Icon name="save" />
               </button>
@@ -4646,7 +4587,6 @@ export default function App() {
       topSpacerMinHeight={boothLayoutMetrics.topSpacerMinHeight}
       cameraScreen={cameraScreen}
       photoRatio={photoRatio}
-      photoFrame={useTemplate}
       resultScreen={resultScreen}
       mediaContent={mediaContent}
       bottomControls={bottomControls}
@@ -4758,6 +4698,7 @@ export default function App() {
             </div>
           </div>
           <canvas ref={canvasRef} className="visually-hidden" />
+          <img ref={templateRef} src={template} alt="" className="visually-hidden" />
           {step === 'done' && (
             <div className="butid-peek-layer" aria-hidden="true">
               <video

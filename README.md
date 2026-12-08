@@ -33,17 +33,18 @@ The Vite server does not serve Netlify Functions. To test photo uploads locally,
 
 - Council selection and terms-and-conditions flow
 - Front/rear camera switching and flash control where supported
-- Timer choices (Off, 3, 5, or 10 seconds), photo-ratio selection, and a persistent RCY frame toggle
-- Live rounded-rectangle RCY frames and framed captures for 9:16, 3:4, and 1:1 ratios
+- Timer choices (Off, 3, 5, or 10 seconds) and photo-ratio selection
 - Camera idle animations alternate Butid's point-up with peeks in varied safe positions around the screen
 - Butid's photographer appears at a randomized safe position for each capture, followed by a happy-spin celebration
 - Save progress overlay with Butid's dance animation
 - A saved-success card with Butid's salute animation after Drive uploads complete
 - Photo upload through the Netlify Function at `/.netlify/functions/upload-photo`
 
-The timer, ratio, and frame preferences are stored in browser local storage. Add the transparent rounded-rectangle frame PNGs under `public/frames/`: `rcy-frame-9x16-rect.png`, `rcy-frame-3x4-rect.png`, and `rcy-frame-1x1-rect.png`. The frame option is on by default. Butid videos are muted and are not included in the captured photo; only the selected RCY frame is composited over the camera image.
+The timer and ratio preferences are stored in browser local storage. Butid videos are muted and are not included in the captured photo; capture draws only from the camera preview.
 
 For animation checks, `?test=pointup` plays the point-up idle animation immediately, `?test=photo` logs photographer timing, and `?test=photo-loop` automatically captures every timer, ratio, and front/rear camera combination while logging PASS/FAIL results without uploading photos. `?test=jump` forces the jump animation instead of the usual spin, and `?test=salute` shows the saved card when the camera opens.
+
+The post-capture “Use RCY CYA template” option can be enabled or removed by setting `ENABLE_POST_CAPTURE_TEMPLATE` in `src/config.js` to `true` or `false`.
 
 ## Deployment
 
