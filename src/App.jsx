@@ -1,11 +1,16 @@
 import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react'
 import './App.css'
 import {
-  ENABLE_POST_CAPTURE_TEMPLATE,
   SHOW_LOGO,
   SHOW_LOGOS_ON_CAMERA,
   SHARED_DEVICE,
 } from './config.js'
+import {
+  FRAME_CONFIG,
+  getFrameWindowRect,
+  loadTemplateFrame,
+  preloadTemplateFrames,
+} from './frames.js'
 import {
   addGalleryPhoto,
   clearGalleryPhotos,
@@ -32,7 +37,6 @@ const butidPhotographer3sWebpSrc = '/animation/butid-photographer-from-088.webp'
 const butidPhotographerOffWebpSrc = '/animation/butid-photographer-from-350.webp'
 const butidHappySpinWebpSrc = '/animation/butid-happy-spin.webp'
 const badgeRibbon = '/animation/badge-ribbon.png'
-const template = '/rcy-template-logo.png'
 const cameraTemplate = SHOW_LOGOS_ON_CAMERA
   ? '/rcy-template-logo.png'
   : '/rcy-template-nologo.png'
@@ -45,14 +49,13 @@ const MAX_UPLOAD_WIDTH = 1080
 const TNC_SKIP_KEY = 'tnc_skip_v1'
 const PHOTO_RATIO_STORAGE_KEY = 'photoRatio'
 const PHOTO_TIMER_STORAGE_KEY = 'photoTimerSeconds'
+const PHOTO_TEMPLATE_STORAGE_KEY = 'usePhotoTemplate'
 const PHOTO_TIMER_OPTIONS = [0, 3, 5, 10]
 const BUTID_FLASH_TIME = 3.88
 const BUTID_CAPTURE_SPOT_STORAGE_KEY = 'butidLastCaptureSpot'
 const BUTID_PHOTOGRAPHER_HEIGHT = 220
 const BUTID_PHOTOGRAPHER_ASPECT = 718 / 924
 const BUTID_MAX_PHOTOGRAPHER_WIDTH = BUTID_PHOTOGRAPHER_HEIGHT * 1.1 * BUTID_PHOTOGRAPHER_ASPECT
-const PHOTO_TEMPLATE_AREA_SIZE = 0.68
-const PHOTO_TEMPLATE_AREA_TOP = 0.22
 const CAMERA_LOGO_BLOCK_RATIO = 0.22
 const PHOTO_RATIOS = [
   { label: '9:16', value: 'nine-sixteen', ratio: 9 / 16, ratioUnits: [9, 16] },
@@ -133,7 +136,7 @@ async function createUploadRequestBody(canvas, councilName) {
     if (!context) throw new Error('Could not prepare the photo for upload.')
     context.drawImage(canvas, 0, 0, width, height)
 
-    const blob = await canvasToBlob(resizedCanvas, 'image/jpeg', 0.9)
+    const blob = await canvasToBlob(resizedCanvas, 'image/jpeg', 0.92)
     if (blob.type !== 'image/jpeg') {
       throw new Error('This browser could not encode the photo as JPEG.')
     }
@@ -219,6 +222,33 @@ function getPhotoCanvasSize(crop, ratio) {
   }
 }
 
+function createFramedPhotoCanvas(rawPhoto, ratio, frameImage) {
+  const frame = FRAME_CONFIG.ratios[ratio]
+  const window = getFrameWindowRect(ratio)
+  const output = document.createElement('canvas')
+  output.width = frame.width
+  output.height = frame.height
+  const context = output.getContext('2d')
+  if (!context) throw new Error('Could not prepare the photo template.')
+
+  const crop = getCropRect(rawPhoto.width, rawPhoto.height, window.width / window.height)
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, output.width, output.height)
+  context.drawImage(
+    rawPhoto,
+    crop.x,
+    crop.y,
+    crop.width,
+    crop.height,
+    window.x,
+    window.y,
+    window.width,
+    window.height,
+  )
+  context.drawImage(frameImage, 0, 0, frame.width, frame.height)
+  return output
+}
+
 function getLandscapeAnimationScale(stageRect) {
   if (window.innerWidth <= window.innerHeight) return 1
   const topControls = [...document.querySelectorAll('.top-bar, .camera-tools')]
@@ -278,6 +308,16 @@ function getStoredTimerPreference() {
   } catch (error) {
     console.warn(`Unable to read ${PHOTO_TIMER_STORAGE_KEY} from local storage:`, error)
     return 0
+  }
+}
+
+function getStoredTemplatePreference() {
+  try {
+    const storedValue = localStorage.getItem(PHOTO_TEMPLATE_STORAGE_KEY)
+    return storedValue === null ? true : storedValue !== 'false'
+  } catch (error) {
+    console.warn(`Unable to read ${PHOTO_TEMPLATE_STORAGE_KEY} from local storage:`, error)
+    return true
   }
 }
 
@@ -1352,7 +1392,7 @@ function BoothLayout({
 export default function App() {
   const videoRef   = useRef(null)
   const canvasRef  = useRef(null)
-  const templateRef = useRef(null)
+  const finalPhotoCanvasRef = useRef(null)
   const streamRef  = useRef(null)
   const cameraStageRef = useRef(null)
   const actionVideoRef = useRef(null)
@@ -1436,7 +1476,8 @@ export default function App() {
   const [confirm, setConfirm]     = useState(null)
   const [flashSupported, setFlashSupported] = useState(false)
   const [flashEnabled, setFlashEnabled] = useState(false)
-  const [useTemplate, setUseTemplate] = useState(false)
+  const [useTemplate, setUseTemplate] = useState(getStoredTemplatePreference)
+  const [photoProcessing, setPhotoProcessing] = useState(false)
   const [photoRatio, setPhotoRatio] = useState(() => (
     getStoredPhotoRatio()
   ))
@@ -1484,6 +1525,11 @@ export default function App() {
   const cameraScreen = phase === 'camera' && step === 'done'
   const resultScreen = phase !== 'camera' && step === 'done'
   const fullScreenPreview = cameraScreen || resultScreen
+
+  useEffect(() => {
+    if (cameraScreen) void preloadTemplateFrames()
+  }, [cameraScreen])
+
   const boothLayoutMetrics = getBoothLayoutMetrics(
     viewportSize,
     cameraAspectValue,
@@ -3563,7 +3609,8 @@ export default function App() {
     setStatus('')
     setDriveUrl(null)
     setPhase('camera')
-    setUseTemplate(false)
+    setPhotoProcessing(false)
+    finalPhotoCanvasRef.current = null
     setCameraSize(null)
     setFlashSupported(false)
     setFlashEnabled(false)
@@ -3687,95 +3734,6 @@ export default function App() {
     }
   }
 
-  const createPhotoCanvas = useCallback((withTemplate) => {
-    const photo = canvasRef.current
-    const frame = templateRef.current
-    if (!photo?.width || !photo?.height) {
-      throw new Error('Photo is not available. Please retake it.')
-    }
-    if (!withTemplate) return photo
-    if (!frame?.naturalWidth || !frame?.naturalHeight) {
-      throw new Error('The RCY CYA template could not be loaded.')
-    }
-
-    const targetAspect = selectedPhotoRatio?.ratio ?? PHOTO_RATIOS[0].ratio
-    const frameCrop = getCropRect(frame.naturalWidth, frame.naturalHeight, targetAspect)
-    const output = document.createElement('canvas')
-    output.width = Math.round(frameCrop.width)
-    output.height = Math.round(frameCrop.height)
-    const ctx = output.getContext('2d')
-    if (!ctx) throw new Error('Could not prepare the photo for saving.')
-
-    ctx.drawImage(
-      frame,
-      frameCrop.x,
-      frameCrop.y,
-      frameCrop.width,
-      frameCrop.height,
-      0,
-      0,
-      output.width,
-      output.height,
-    )
-    const photoAspect = photo.width / photo.height
-    const areaWidth = Math.min(
-      output.width * PHOTO_TEMPLATE_AREA_SIZE,
-      output.height * PHOTO_TEMPLATE_AREA_SIZE * photoAspect,
-    )
-    const areaHeight = areaWidth / photoAspect
-    const area = {
-      x: (output.width - areaWidth) / 2,
-      y: output.height * PHOTO_TEMPLATE_AREA_TOP,
-      width: areaWidth,
-      height: areaHeight,
-    }
-
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(area.x, area.y, area.width, area.height)
-    ctx.clip()
-    ctx.drawImage(
-      photo,
-      0,
-      0,
-      photo.width,
-      photo.height,
-      area.x,
-      area.y,
-      area.width,
-      area.height,
-    )
-    ctx.restore()
-    return output
-  }, [selectedPhotoRatio?.ratio])
-
-  const handleTemplateChange = (event) => {
-    if (!ENABLE_POST_CAPTURE_TEMPLATE) return
-    const enabled = event.target.checked
-    try {
-      const finalPhotoCanvas = createPhotoCanvas(enabled)
-      setPreviewSrc(finalPhotoCanvas.toDataURL('image/png'))
-      setUseTemplate(enabled)
-      setStatus('')
-      const photoId = lastGalleryPhotoIdRef.current
-      if (photoId) {
-        void canvasToBlob(finalPhotoCanvas).then(async blob => {
-          await galleryPhotoWriteRef.current
-          const updated = await updateGalleryPhoto(photoId, { blob })
-          if (!updated) return
-          galleryDataRevisionRef.current += 1
-          if (latestGalleryPhotoIdRef.current === photoId) {
-            setGalleryThumbnailFromBlob(blob)
-          }
-        }).catch(error => {
-          console.warn('Unable to update the gallery photo with its selected template:', error)
-        })
-      }
-    } catch (error) {
-      setStatus(error.message)
-    }
-  }
-
   const capture = useCallback(() => {
     const video  = videoRef.current
     const canvas = canvasRef.current
@@ -3803,9 +3761,11 @@ export default function App() {
     })
     const photographerPlayedBeforeCapture = photoLoopPlaybackRef.current
     captureTriggeredRef.current = true
+    finalPhotoCanvasRef.current = null
     clearCountdown(true)
     stopPeekRef.current()
     const ratio = selectedPhotoRatio?.ratio ?? PHOTO_RATIOS[0].ratio
+    const ratioKey = selectedPhotoRatio?.value ?? PHOTO_RATIOS[0].value
     const crop = getCropRect(video.videoWidth, video.videoHeight, ratio)
     const outputSize = getPhotoCanvasSize(crop, ratio)
     canvas.width = outputSize.width
@@ -3820,37 +3780,70 @@ export default function App() {
     const photoId = createPhotoId()
     const createdAt = Date.now()
     const ratioLabel = selectedPhotoRatio?.label ?? PHOTO_RATIOS[0].label
+    const applyTemplate = useTemplate
     lastGalleryPhotoIdRef.current = photoId
     galleryDataRevisionRef.current += 1
-    galleryPhotoWriteRef.current = canvasToBlob(canvas).then(async blob => {
-      const photo = {
-        id: photoId,
-        createdAt,
-        ratio: ratioLabel,
-        council,
-        savedToDrive: false,
-        driveUrl: null,
-        blob,
+    setPhotoProcessing(applyTemplate)
+    setStatus(applyTemplate ? 'Applying template…' : '')
+
+    const finishCapture = async () => {
+      let templateFailed = false
+      let finalPhotoCanvas = canvas
+      if (applyTemplate) {
+        try {
+          const frameImage = await loadTemplateFrame(ratioKey)
+          const framedPhoto = createFramedPhotoCanvas(canvas, ratioKey, frameImage)
+          finalPhotoCanvas = framedPhoto
+        } catch (error) {
+          console.error('Unable to apply the selected template; keeping the raw photo:', error)
+          templateFailed = true
+        }
       }
-      await addGalleryPhoto(photo)
-      latestGalleryPhotoIdRef.current = photoId
-      setGalleryThumbnailFromBlob(blob)
-      return photo
-    }).catch(error => {
-      console.warn('Unable to store this captured photo in the gallery:', error)
-      return null
-    })
-    const capturedPhoto = canvas.toDataURL('image/png')
-    setPreviewSrc(capturedPhoto)
-    setPhase('preview')
-    setStatus('')
-    photoLoopCaptureResolverRef.current?.({
-      played: photographerPlayedBeforeCapture,
-      reason: photographerPlayedBeforeCapture
-        ? undefined
-        : 'photographer never became visible and played before capture',
-    })
-    playPostCaptureSpin()
+
+      let capturedPhoto
+      try {
+        capturedPhoto = finalPhotoCanvas.toDataURL('image/png')
+      } catch (error) {
+        console.error('Unable to create the captured photo preview:', error)
+        setPhotoProcessing(false)
+        setStatus('Could not prepare the photo preview. Please retake it.')
+        return
+      }
+
+      finalPhotoCanvasRef.current = finalPhotoCanvas
+      galleryPhotoWriteRef.current = canvasToBlob(finalPhotoCanvas).then(async blob => {
+        const photo = {
+          id: photoId,
+          createdAt,
+          ratio: ratioLabel,
+          council,
+          savedToDrive: false,
+          driveUrl: null,
+          blob,
+        }
+        await addGalleryPhoto(photo)
+        latestGalleryPhotoIdRef.current = photoId
+        setGalleryThumbnailFromBlob(blob)
+        return photo
+      }).catch(error => {
+        console.warn('Unable to store this captured photo in the gallery:', error)
+        return null
+      })
+
+      setPreviewSrc(capturedPhoto)
+      setPhase('preview')
+      setPhotoProcessing(false)
+      setStatus(templateFailed ? 'Template could not be applied; your original photo was kept.' : '')
+      photoLoopCaptureResolverRef.current?.({
+        played: photographerPlayedBeforeCapture,
+        reason: photographerPlayedBeforeCapture
+          ? undefined
+          : 'photographer never became visible and played before capture',
+      })
+      playPostCaptureSpin()
+    }
+
+    void finishCapture()
   }, [
     clearCountdown,
     council,
@@ -3858,7 +3851,9 @@ export default function App() {
     playPostCaptureSpin,
     selectedPhotoRatio?.label,
     selectedPhotoRatio?.ratio,
+    selectedPhotoRatio?.value,
     setGalleryThumbnailFromBlob,
+    useTemplate,
   ])
   const setTimerPreference = useCallback(nextTimer => {
     setTimerSeconds(nextTimer)
@@ -3868,6 +3863,17 @@ export default function App() {
       console.warn('Unable to save the photo timer preference:', error)
     }
   }, [])
+
+  const setTemplatePreference = useCallback(enabled => {
+    setUseTemplate(enabled)
+    try {
+      localStorage.setItem(PHOTO_TEMPLATE_STORAGE_KEY, String(enabled))
+    } catch (error) {
+      console.warn('Unable to save the template preference:', error)
+    }
+  }, [])
+
+  const toggleTemplate = () => setTemplatePreference(!useTemplate)
 
   const cycleTimer = () => {
     const currentIndex = PHOTO_TIMER_OPTIONS.indexOf(timerSeconds)
@@ -4119,9 +4125,10 @@ export default function App() {
     let uploadBody
     let uploadBlobPromise
     try {
-      const uploadCanvas = createPhotoCanvas(
-        ENABLE_POST_CAPTURE_TEMPLATE && useTemplate,
-      )
+      const uploadCanvas = finalPhotoCanvasRef.current
+      if (!uploadCanvas?.width || !uploadCanvas?.height) {
+        throw new Error('Photo is not available. Please retake it.')
+      }
       uploadBody = await createUploadRequestBody(uploadCanvas, council)
       uploadBlobPromise = canvasToBlob(uploadCanvas).catch(error => {
         console.warn('Unable to prepare the saved photo for the local gallery:', error)
@@ -4478,7 +4485,7 @@ export default function App() {
                 type="button"
                 className={`capture-control-button timer-button ${timerSeconds > 0 ? 'is-active' : ''}`}
                 onClick={cycleTimer}
-                disabled={countdownActive}
+                disabled={countdownActive || photoProcessing}
                 aria-label={timerSeconds > 0 ? `Timer: ${timerSeconds} seconds` : 'Timer: Off'}
                 aria-pressed={timerSeconds > 0}
               >
@@ -4490,7 +4497,7 @@ export default function App() {
                 type="button"
                 className="capture-control-button ratio-button is-active"
                 onClick={cyclePhotoRatio}
-                disabled={countdownActive}
+                disabled={countdownActive || photoProcessing}
                 aria-label={`Aspect ratio: ${selectedRatioLabel}`}
               >
                 <span className="capture-control-face">{selectedRatioLabel}</span>
@@ -4584,6 +4591,7 @@ export default function App() {
             type="button"
             className="shutter-button"
             onClick={handleShutterClick}
+            disabled={photoProcessing}
             aria-label={countdownActive ? 'Cancel countdown' : 'Capture photo'}
             title={countdownActive ? 'Cancel countdown' : 'Capture photo'}
           >
@@ -4591,8 +4599,20 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={`capture-control-button template-control-button template-shutter-button ${useTemplate ? 'is-active' : ''}`}
+            onClick={toggleTemplate}
+            disabled={countdownActive || photoProcessing}
+            aria-label={`Template ${useTemplate ? 'On' : 'Off'}`}
+            aria-pressed={useTemplate}
+          >
+            <span className="capture-control-face">Template</span>
+            <span className="template-control-state">{useTemplate ? 'On' : 'Off'}</span>
+          </button>
+          <button
+            type="button"
             className="switch-camera-button"
             onClick={flipCamera}
+            disabled={photoProcessing}
             aria-label="Switch camera"
             title="Switch camera"
           >
@@ -4623,21 +4643,10 @@ export default function App() {
             </div>
           )
           : (
-            <div className={`preview-actions${ENABLE_POST_CAPTURE_TEMPLATE ? ' has-template' : ''}`}>
+            <div className="preview-actions">
               <button className="action-button secondary" onClick={retake} disabled={phase === 'uploading'} aria-label="Retake photo">
                 <Icon name="retake" />
               </button>
-              {ENABLE_POST_CAPTURE_TEMPLATE && (
-                <label className="template-toggle result-template-toggle">
-                  <input
-                    type="checkbox"
-                    checked={useTemplate}
-                    onChange={handleTemplateChange}
-                  />
-                  <span className="template-switch" aria-hidden="true" />
-                  <span>Use template</span>
-                </label>
-              )}
               <button className="action-button primary" onClick={() => askConfirm('save')} disabled={phase === 'uploading'} aria-label="Save photo">
                 <Icon name="save" />
               </button>
@@ -4775,7 +4784,6 @@ export default function App() {
             </div>
           </div>
           <canvas ref={canvasRef} className="visually-hidden" />
-          <img ref={templateRef} src={template} alt="" className="visually-hidden" />
           {step === 'done' && (
             <div className="butid-peek-layer" aria-hidden="true">
               <video
